@@ -1,0 +1,101 @@
+﻿Capture lot 0 - MQTT sans chiffrement (preuve 'avant mTLS')
+Date : 2026-12-06 21:46 - Mosquitto 2.1.4, port 1883, interface loopback, Wireshark 5.0.0
+Scenario : 'superviseur' s'abonne a usine/conv01/# ; 'esp32-conv01' publie une mesure ;
+           'attaquant' (aucune authentification) publie une commande d'arret, relayee par le broker.
+
+=== Resume des paquets MQTT ===
+    4 0.001483000     127.0.0.1 → 127.0.0.1    MQTT 69 Connect Command
+    6 0.002602400 0.001119400    127.0.0.1 → 127.0.0.1    MQTT 48 Connect Ack
+    8 0.002878800 0.000276400    127.0.0.1 → 127.0.0.1    MQTT 65 Subscribe Request (id=1) [usine/conv01/#]
+   10 0.004484000 0.001605200    127.0.0.1 → 127.0.0.1    MQTT 49 Subscribe Ack (id=1)
+   15 2.084401500 2.079917500    127.0.0.1 → 127.0.0.1    MQTT 70 Connect Command
+   17 2.085145700 0.000744200    127.0.0.1 → 127.0.0.1    MQTT 48 Connect Ack
+   19 2.085340900 0.000195200    127.0.0.1 → 127.0.0.1    MQTT 119 Publish Message [usine/conv01/telemetry]
+   21 2.085407100 0.000066200    127.0.0.1 → 127.0.0.1    MQTT 46 Disconnect Req
+   25 2.086015700 0.000608600    127.0.0.1 → 127.0.0.1    MQTT 119 Publish Message [usine/conv01/telemetry]
+   32 4.151903400 2.065887700    127.0.0.1 → 127.0.0.1    MQTT 67 Connect Command
+   34 4.152608500 0.000705100    127.0.0.1 → 127.0.0.1    MQTT 48 Connect Ack
+   36 4.152921300 0.000312800    127.0.0.1 → 127.0.0.1    MQTT 81 Publish Message [usine/conv01/cmd]
+   38 4.153088700 0.000167400    127.0.0.1 → 127.0.0.1    MQTT 46 Disconnect Req
+   42 4.153200600 0.000111900    127.0.0.1 → 127.0.0.1    MQTT 81 Publish Message [usine/conv01/cmd]
+   46 4.173438300 0.020237700    127.0.0.1 → 127.0.0.1    MQTT 46 Disconnect Req
+
+=== Detail : mesure lue en clair (paquet 19) ===
+Frame 19: Packet, 119 bytes on wire (952 bits), 119 bytes captured (952 bits) on interface \Device\NPF_Loopback, id 0
+Null/Loopback
+Internet Protocol Version 4, Src: 127.0.0.1, Dst: 127.0.0.1
+Transmission Control Protocol, Src Port: 51315, Dst Port: 1883, Seq: 27, Ack: 5, Len: 75
+MQ Telemetry Transport Protocol, Publish Message
+    Header Flags: 0x30, Message Type: Publish Message, QoS Level: At most once delivery (Fire and Forget)
+        0011 .... = Message Type: Publish Message (3)
+        .... 0... = DUP Flag: Not set
+        .... .00. = QoS Level: At most once delivery (Fire and Forget) (0)
+        .... ...0 = Retain: Not set
+    Msg Len: 73
+    Topic Length: 22
+    Topic: usine/conv01/telemetry
+    Message: {"vib_rms_g":0.012,"temp_c":24.5,"speed_rpm":118}
+
+0000  02 00 00 00 45 00 00 73 2d 77 40 00 80 06 cf 0b   ....E..s-w@.....
+0010  7f 00 00 01 7f 00 00 01 c8 73 07 5b 43 90 13 81   .........s.[C...
+0020  3f 97 2d 14 50 18 00 ff 78 71 00 00 30 49 00 16   ?.-.P...xq..0I..
+0030  75 73 69 6e 65 2f 63 6f 6e 76 30 31 2f 74 65 6c   usine/conv01/tel
+0040  65 6d 65 74 72 79 7b 22 76 69 62 5f 72 6d 73 5f   emetry{"vib_rms_
+0050  67 22 3a 30 2e 30 31 32 2c 22 74 65 6d 70 5f 63   g":0.012,"temp_c
+0060  22 3a 32 34 2e 35 2c 22 73 70 65 65 64 5f 72 70   ":24.5,"speed_rp
+0070  6d 22 3a 31 31 38 7d                              m":118}
+
+
+=== Detail : commande d'arret forgee (paquets 32 et 36) ===
+Frame 32: Packet, 67 bytes on wire (536 bits), 67 bytes captured (536 bits) on interface \Device\NPF_Loopback, id 0
+Null/Loopback
+Internet Protocol Version 4, Src: 127.0.0.1, Dst: 127.0.0.1
+Transmission Control Protocol, Src Port: 51319, Dst Port: 1883, Seq: 1, Ack: 1, Len: 23
+MQ Telemetry Transport Protocol, Connect Command
+    Header Flags: 0x10, Message Type: Connect Command
+        0001 .... = Message Type: Connect Command (1)
+        .... 0000 = Reserved: 0
+    Msg Len: 21
+    Protocol Name Length: 4
+    Protocol Name: MQTT
+    Version: MQTT v3.1.1 (4)
+    Connect Flags: 0x02, QoS Level: At most once delivery (Fire and Forget), Clean Session Flag
+        0... .... = User Name Flag: Not set
+        .0.. .... = Password Flag: Not set
+        ..0. .... = Will Retain: Not set
+        ...0 0... = QoS Level: At most once delivery (Fire and Forget) (0)
+        .... .0.. = Will Flag: Not set
+        .... ..1. = Clean Session Flag: Set
+        .... ...0 = (Reserved): Not set
+    Keep Alive: 60
+    Client ID Length: 9
+    Client ID: attaquant
+
+0000  02 00 00 00 45 00 00 3f 2d 94 40 00 80 06 cf 22   ....E..?-.@...."
+0010  7f 00 00 01 7f 00 00 01 c8 77 07 5b bf ed 29 94   .........w.[..).
+0020  d9 0a 93 9d 50 18 00 ff b7 f7 00 00 10 15 00 04   ....P...........
+0030  4d 51 54 54 04 02 00 3c 00 09 61 74 74 61 71 75   MQTT...<..attaqu
+0040  61 6e 74                                          ant
+
+Frame 36: Packet, 81 bytes on wire (648 bits), 81 bytes captured (648 bits) on interface \Device\NPF_Loopback, id 0
+Null/Loopback
+Internet Protocol Version 4, Src: 127.0.0.1, Dst: 127.0.0.1
+Transmission Control Protocol, Src Port: 51319, Dst Port: 1883, Seq: 24, Ack: 5, Len: 37
+MQ Telemetry Transport Protocol, Publish Message
+    Header Flags: 0x30, Message Type: Publish Message, QoS Level: At most once delivery (Fire and Forget)
+        0011 .... = Message Type: Publish Message (3)
+        .... 0... = DUP Flag: Not set
+        .... .00. = QoS Level: At most once delivery (Fire and Forget) (0)
+        .... ...0 = Retain: Not set
+    Msg Len: 35
+    Topic Length: 16
+    Topic: usine/conv01/cmd
+    Message: {"action":"stop"}
+
+0000  02 00 00 00 45 00 00 4d 2d 9a 40 00 80 06 cf 0e   ....E..M-.@.....
+0010  7f 00 00 01 7f 00 00 01 c8 77 07 5b bf ed 29 ab   .........w.[..).
+0020  d9 0a 93 a1 50 18 00 ff 10 ce 00 00 30 23 00 10   ....P.......0#..
+0030  75 73 69 6e 65 2f 63 6f 6e 76 30 31 2f 63 6d 64   usine/conv01/cmd
+0040  7b 22 61 63 74 69 6f 6e 22 3a 22 73 74 6f 70 22   {"action":"stop"
+0050  7d                                                }
+
