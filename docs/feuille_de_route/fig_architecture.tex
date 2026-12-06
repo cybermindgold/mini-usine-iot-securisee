@@ -1,0 +1,76 @@
+﻿% Architecture : tâches FreeRTOS sur l'ESP32-S3 et services sur le PC
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[x=0.021cm,y=-0.021cm,
+    box/.style={draw=axisc,rounded corners=3pt,line width=0.6pt},
+    nm/.style={anchor=base west,font=\sffamily\footnotesize\bfseries,inner sep=0pt},
+    bd/.style={anchor=base west,font=\sffamily\scriptsize,inner sep=0pt},
+    lb/.style={anchor=base west,font=\sffamily\scriptsize,text=quiet,inner sep=0pt},
+    arr/.style={-{Stealth[length=4pt]},draw=axisc,line width=0.6pt}]
+  % Matériel
+  \draw[box] (24,56) rectangle ++(172,72);
+  \node[nm] at (36,80) {Capteurs};
+  \node[bd] at (36,96) {MPU6050, INA226};
+  \node[bd] at (36,112) {DS18B20, codeur};
+  \draw[box] (212,56) rectangle ++(172,72);
+  \node[nm] at (224,80) {Actionneurs};
+  \node[bd] at (224,96) {pont H, relais, servo};
+  \node[bd] at (224,112) {arrêt d'urgence, ACK};
+  % ESP32
+  \draw[box] (24,152) rectangle ++(360,304);
+  \node[nm] at (40,176) {ESP32-S3 · FreeRTOS};
+  \draw[draw=accent,fill=accent!8,rounded corners=3pt,line width=1.1pt] (40,192) rectangle ++(156,248);
+  \node[nm,font=\sffamily\scriptsize\bfseries] at (52,214) {Cœur 1 · temps réel};
+  \draw[box,fill=white] (56,224) rectangle ++(124,56);
+  \node[nm] at (68,248) {safety\_task};
+  \node[bd] at (68,264) {10 ms · prio 24};
+  \draw[box,fill=white] (56,296) rectangle ++(124,56);
+  \node[nm] at (68,320) {sensor\_task};
+  \node[bd] at (68,336) {20 ms · prio 20};
+  \draw[box,fill=white] (56,368) rectangle ++(124,56);
+  \node[nm] at (68,392) {control\_task};
+  \node[bd] at (68,408) {50 ms · prio 18};
+  \draw[box] (212,192) rectangle ++(156,248);
+  \node[nm,font=\sffamily\scriptsize\bfseries] at (224,214) {Cœur 0 · services};
+  \draw[box] (228,224) rectangle ++(124,56);
+  \node[nm] at (240,248) {net\_task};
+  \node[bd] at (240,264) {MQTT · prio 8};
+  \draw[box] (228,296) rectangle ++(124,56);
+  \node[nm] at (240,320) {ai\_task};
+  \node[bd] at (240,336) {500 ms · prio 10};
+  \draw[box] (228,368) rectangle ++(124,56);
+  \node[nm] at (240,392) {display\_task};
+  \node[bd] at (240,408) {200 ms · prio 5};
+  % PC
+  \draw[box] (456,64) rectangle ++(280,392);
+  \node[nm] at (472,88) {PC Windows · services};
+  \draw[box] (472,96) rectangle ++(248,56);
+  \node[nm] at (484,120) {Mosquitto · port 8883};
+  \node[bd] at (484,136) {mTLS, ACL par appareil, journal};
+  \draw[box] (472,168) rectangle ++(248,56);
+  \node[nm] at (484,192) {Node-RED};
+  \node[bd] at (484,208) {flux, commandes HMAC, Telegram};
+  \draw[box] (472,240) rectangle ++(248,56);
+  \node[nm] at (484,264) {InfluxDB 2.7};
+  \node[bd] at (484,280) {bucket mesures (séries temporelles)};
+  \draw[box] (472,312) rectangle ++(248,56);
+  \node[nm] at (484,336) {Grafana};
+  \node[bd] at (484,352) {tableau de bord, alertes annotées};
+  \draw[box] (472,384) rectangle ++(248,56);
+  \node[nm] at (484,408) {IDS Python};
+  \node[bd] at (484,424) {Isolation Forest + règles};
+  % Liaisons
+  \draw[arr] (110,128) -- (110,152);
+  \draw[arr] (298,152) -- (298,128);
+  \draw[arr,{Stealth[length=4pt]}-{Stealth[length=4pt]}] (352,252) -- (420,252) -- (420,124) -- (472,124);
+  \draw[arr] (596,152) -- (596,168);
+  \draw[arr] (596,224) -- (596,240);
+  \draw[arr] (596,296) -- (596,312);
+  \draw[arr] (720,124) -- (728,124) -- (728,412) -- (720,412);
+  \node[lb] at (116,144) {I2C, 1-Wire, PCNT};
+  \node[lb] at (304,144) {PWM, GPIO};
+  \node[lb] at (425,184) {MQTT};
+  \node[lb] at (425,200) {mTLS};
+\end{tikzpicture}
+\caption{Le temps réel reste sur l'ESP32, le PC ne fait que superviser.}
+\end{figure}

@@ -1,0 +1,32 @@
+﻿% Planning des 14 jours (7 au 20 décembre 2026)
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[font=\small]
+  \def\dx{0.78}
+  \def\xo{5.1}
+  \foreach \i in {0,...,13}{
+    \pgfmathtruncatemacro\d{\i+7}
+    \pgfmathtruncatemacro\j{\i+1}
+    \draw[gridc] (\xo+\i*\dx,-0.6) -- (\xo+\i*\dx,-8.0);
+    \node[font=\footnotesize] at (\xo+\i*\dx+\dx/2,0) {\d};
+    \node[font=\scriptsize,text=quiet] at (\xo+\i*\dx+\dx/2,-0.35) {J\j};
+  }
+  \draw[gridc] (\xo+14*\dx,-0.6) -- (\xo+14*\dx,-8.0);
+  \draw[axisc,line width=0.7pt] (\xo,-0.6) -- (\xo+14*\dx,-0.6);
+  \foreach \n/\s/\l [count=\k from 0] in {
+      {Lot 1 · Capteurs}/0/2,
+      {Lot 2 · Moteur, PID, sécurité}/2/2,
+      {Lot 3 · Wi-Fi, MQTT, Grafana}/4/2,
+      {Lot 4 · PKI, mTLS, HMAC}/6/2,
+      {Lot 5 · Données et TinyML}/8/3,
+      {Lot 6 · IDS et Telegram}/11/1,
+      {Lot 7 · Mesures, rapport}/12/2}{
+    \node[anchor=west] at (0,{-1.1-0.9*\k}) {\n};
+    \draw[axisc,fill=gridc!60,rounded corners=3pt,line width=0.6pt]
+      ({\xo+\s*\dx+0.06},{-1.1-0.9*\k-0.2}) rectangle ++({\l*\dx-0.12},0.4);
+  }
+  \node[anchor=west,font=\small\bfseries] at (0,{-1.1-0.9*7}) {Démonstration};
+  \node[diamond,fill=accent,inner sep=0pt,minimum size=9pt] at ({\xo+13.5*\dx},{-1.1-0.9*7}) {};
+\end{tikzpicture}
+\caption{Sept lots en quatorze jours, chacun validé avant le suivant (décembre 2026, une colonne par jour).}
+\end{figure}

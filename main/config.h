@@ -1,0 +1,74 @@
+#pragma once
+/*
+ * Configuration materielle et temps reel de la mini-usine.
+ * Plan de cablage : fiche de projet, section 4.3.
+ * Decoupage en taches : fiche de projet, section 5.2.
+ *
+ * Broches a NE PAS utiliser sur l'ESP32-S3 N16R8 :
+ *   GPIO 26 a 37 (flash + PSRAM octale), GPIO 0, 3, 45, 46 (strapping),
+ *   GPIO 19 / 20 (USB natif).
+ */
+#include "driver/gpio.h"
+
+/* ---- Bus I2C : MPU6050 (0x68), INA226 (0x40), OLED SSD1306 (0x3C) ---- */
+#define PIN_I2C_SDA        GPIO_NUM_8
+#define PIN_I2C_SCL        GPIO_NUM_9
+#define I2C_FREQ_HZ        400000
+#define I2C_ADDR_MPU6050   0x68
+#define I2C_ADDR_INA226    0x40
+#define I2C_ADDR_OLED      0x3C
+
+/* ---- Capteurs ---- */
+#define PIN_ONEWIRE        GPIO_NUM_10   /* DS18B20, pull-up 4,7 kOhm vers 3,3 V */
+#define PIN_ENCODER        GPIO_NUM_11   /* HC-020K moteur, alimente en 3,3 V    */
+#define PIN_ENCODER2       GPIO_NUM_47   /* HC-020K rouleau (option)             */
+#define PIN_INA_ALERT      GPIO_NUM_21   /* INA226 ALERT, actif bas              */
+
+/* ---- Moteur (DRV8833) ---- */
+#define PIN_MOTOR_A        GPIO_NUM_4    /* AIN1, PWM 20 kHz */
+#define PIN_MOTOR_B        GPIO_NUM_5    /* AIN2, PWM 20 kHz */
+#define PIN_DRV_FAULT      GPIO_NUM_38   /* nFAULT, drain ouvert, actif bas */
+#define MOTOR_PWM_FREQ_HZ  20000
+
+/* ---- Actionneurs ---- */
+#define PIN_RELAY          GPIO_NUM_7    /* coupure moteur, NO : 0 = moteur coupe */
+#define PIN_SERVO          GPIO_NUM_6    /* SG90, 50 Hz */
+#define PIN_FAN            GPIO_NUM_16   /* via transistor/MOSFET */
+
+/* ---- Interface operateur ---- */
+#define PIN_BUZZER         GPIO_NUM_12
+#define PIN_LED_GREEN      GPIO_NUM_13
+#define PIN_LED_RED        GPIO_NUM_14
+#define PIN_LED_ORANGE     GPIO_NUM_17
+#define PIN_ESTOP          GPIO_NUM_15   /* arret d'urgence, pull-up, actif bas */
+#define PIN_ACK_BUTTON     GPIO_NUM_18   /* acquittement, pull-up, actif bas   */
+
+/* ---- Taches FreeRTOS (coeur, priorite, periode en ms, pile en octets) ---- */
+#define SAFETY_TASK_CORE    1
+#define SAFETY_TASK_PRIO    24
+#define SAFETY_TASK_MS      10
+#define SAFETY_TASK_STACK   4096
+
+#define SENSOR_TASK_CORE    1
+#define SENSOR_TASK_PRIO    20
+#define SENSOR_TASK_MS      20
+#define SENSOR_TASK_STACK   4096
+
+#define CONTROL_TASK_CORE   1
+#define CONTROL_TASK_PRIO   18
+#define CONTROL_TASK_MS     50
+#define CONTROL_TASK_STACK  4096
+
+#define AI_TASK_CORE        0
+#define AI_TASK_PRIO        10
+#define AI_TASK_MS          500
+#define AI_TASK_STACK       8192
+
+#define NET_TASK_CORE       0
+#define NET_TASK_PRIO       8
+#define NET_TASK_STACK      8192
+
+#define DISPLAY_TASK_CORE   0
+#define DISPLAY_TASK_PRIO   5
+#define DISPLAY_TASK_MS     200
+#define DISPLAY_TASK_STACK  4096

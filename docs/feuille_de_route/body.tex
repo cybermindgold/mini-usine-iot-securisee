@@ -1,0 +1,1434 @@
+
+
+\section[\texorpdfstring{Le plan en bref}{Le plan en bref}]{Le plan en bref}
+
+Le projet tient en 14 jours (du 7 au 20 décembre 2026) si l'on garde le cœur défini par la fiche (section 2.3) et que l'on retire les bonus. Chaque lot se termine par des tests chiffrés ; on ne passe au lot suivant que lorsqu'ils sont tous verts.
+
+\textbf{Point de départ (déjà validé le 6 décembre)} : ESP-IDF v6.1.1 installé sur D:, carte ESP32-S3-N16R8 flashée sur COM13, squelette du projet en place (6 tâches FreeRTOS, machine à états, plan de câblage, flash 16 Mo, PSRAM octale, partitions de l'annexe A.3), convoyeur construit, tous les composants disponibles.
+
+\begin{tablo}{|>{\raggedright\arraybackslash\hsize=0.493\hsize\linewidth=\hsize}X|>{\raggedright\arraybackslash\hsize=1.275\hsize\linewidth=\hsize}X|>{\raggedright\arraybackslash\hsize=1.232\hsize\linewidth=\hsize}X|}
+\hline
+\textbf{Décision} & \textbf{Contenu} & \textbf{Raison} \\ \hline
+\endfirsthead
+\hline
+\textbf{Décision} & \textbf{Contenu} & \textbf{Raison} \\ \hline
+\endhead
+\textbf{Gardé} & Capteurs, PID, tâche de sécurité, MQTT sur TLS avec mTLS et ACL, commandes signées anti-rejeu, TinyML sur la puce, indice de santé, dashboard Grafana, attaques A1 à A4 et A6 & C'est le cœur « Indispensable » de la fiche : systèmes embarqués + IA + cybersécurité \\ \hline
+\textbf{Simplifié} & IDS : règles de débit + Isolation Forest de base. Telegram via un simple appel HTTP & Souhaitable, mais réalisable en une journée \\ \hline
+\textbf{Remplacé} & Docker → installations Windows directes sur D: & C: n'a plus que 1,6 Go libres ; Docker Desktop et WSL2 en demandent plusieurs \\ \hline
+\textbf{Remplacé} & Nœud B → scripts Python d'attaque sur le PC & Même démonstration (rejeu, usurpation), sans second firmware \\ \hline
+\textbf{Coupé} & OTA signé, Secure Boot v2, Flash Encryption, autoencodeur, attaques A5, A7, A8 & Bonus de la fiche ; Secure Boot brûle des eFuses de façon irréversible. Ils sont présentés en théorie dans le rapport (STRIDE, contre-mesures) \\ \hline
+\end{tablo}
+
+\textbf{Règle de validation d'un lot} : tous ses tests passent, le résultat est noté dans le journal de bord (valeur mesurée, capture d'écran), et un commit Git marque le lot (\code{lot1:\allowbreak{} capteurs validés}). Si un lot déborde d'une demi-journée, on applique la règle de repli de la fiche : on retire d'abord un élément « Simplifié », jamais le cœur.
+
+\section[\texorpdfstring{Planning des 14 jours}{Planning des 14 jours}]{Planning des 14 jours}
+
+\input{fig_planning}
+
+Les lots s'enchaînent sans chevauchement : chacun s'appuie sur le précédent (pas de MQTT sans capteurs, pas de mTLS sans chaîne MQTT qui marche, pas d'IA sans données propres). Le lot 5 a trois jours parce que c'est le plus incertain ; le lot 7 garde deux jours entiers pour mesurer, rédiger et répéter la démonstration du 20 décembre.
+
+\section[\texorpdfstring{Architecture et structure du dépôt}{Architecture et structure du dépôt}]{Architecture et structure du dépôt}
+
+Le dépôt suit une règle simple : \textbf{un dossier par responsabilité, un fichier par tâche FreeRTOS}. Ainsi, chaque section du rapport (tâches, sécurité, IA, réseau) correspond à un fichier précis, et un lecteur retrouve le code d'une fonction de la fiche sans chercher.
+
+\Needspace{6\baselineskip}\subsection*{Arborescence cible (en fin de projet)}
+\addcontentsline{toc}{subsection}{\texorpdfstring{Arborescence cible (en fin de projet)}{Arborescence cible (en fin de projet)}}
+
+\begin{codebox}
+\begin{Verbatim}
+Projet/                      ← dépôt Git ET projet ESP-IDF (CMakeLists.txt à la racine)
+├── CMakeLists.txt           ← nom du projet
+├── sdkconfig.defaults       ← flash 16 Mo, PSRAM octale, partitions, tick 1 kHz
+├── partitions.csv           ← table de l'annexe A.3
+├── main/                    ← l'application : logique propre à la mini-usine
+│   ├── main.c               ← démarrage, création des 6 tâches
+│   ├── config.h             ← SEULE source des broches et paramètres des tâches
+│   ├── app_state.c/.h       ← machine à états ARRÊT / NORMAL / DÉGRADÉ / ALARME
+│   ├── shared.c/.h          ← données partagées entre tâches (files, mutex I2C)
+│   ├── safety.c             ← safety_task
+│   ├── sensors.c            ← sensor_task
+│   ├── control.c            ← control_task
+│   ├── ai.c                 ← ai_task
+│   ├── net.c                ← net_task
+│   ├── display.c            ← display_task
+│   └── idf_component.yml    ← bibliothèques du registre (mqtt, cjson, esp-dsp…)
+├── components/              ← pilotes et briques réutilisables, sans tâche FreeRTOS
+│   ├── mpu6050/  ina226/  pid/  secure_cmd/  health_model/
+├── pc/                      ← tout ce qui tourne sur le PC
+│   ├── pki/                 ← scripts OpenSSL (les clés .key sont exclues de Git)
+│   ├── mosquitto/           ← mosquitto.conf, fichier acl
+│   ├── nodered/             ← flows.json exporté
+│   ├── grafana/             ← dashboard.json exporté
+│   ├── collect/  ml/  ids/  attacks/   ← scripts Python
+├── data/                    ← jeux de données CSV étiquetés
+└── docs/                    ← journal de bord, mesures, photos, rapport
+\end{Verbatim}
+\end{codebox}
+
+\Needspace{6\baselineskip}\subsection*{Pourquoi cette structure}
+\addcontentsline{toc}{subsection}{\texorpdfstring{Pourquoi cette structure}{Pourquoi cette structure}}
+
+\begin{itemize}
+\item \textbf{\code{main/\allowbreak{}} contre \code{components/\allowbreak{}}} : \code{main/\allowbreak{}} contient ce qui est propre à cette machine (états, tâches, choix de seuils). \code{components/\allowbreak{}} contient des pilotes qui ne savent rien de la mini-usine : \code{mpu6050} lit un accéléromètre, \code{pid} calcule une commande. On peut les tester seuls et les réutiliser dans un autre projet. ESP-IDF compile automatiquement tout sous-dossier de \code{components/\allowbreak{}} qui possède un \code{CMake\allowbreak{}Lists.\allowbreak{}txt}.
+\item \textbf{\code{config.\allowbreak{}h} unique} : toutes les broches du plan de câblage (section 4.3 de la fiche) sont définies à un seul endroit. Changer une broche = modifier une ligne, sans risque d'oubli.
+\item \textbf{Une tâche par fichier} : le découpage reprend le tableau 5.2 de la fiche (cœur, priorité, période). La tâche de sécurité ne dépend d'aucun autre fichier que \code{app\_\allowbreak{}state} : c'est ce qui garantit qu'elle n'est jamais bloquée par le réseau ou l'IA.
+\item \textbf{Communication entre tâches} : jamais de variable globale modifiée par deux tâches sans protection. On utilise des \textbf{files} (queues) pour les mesures, un \textbf{mutex} pour le bus I2C partagé, et \code{app\_\allowbreak{}state} (section critique) pour l'état. Ces objets sont créés dans \code{shared.\allowbreak{}c}.
+\item \textbf{\code{pc/\allowbreak{}} versionné} : la configuration de Mosquitto, les flux Node-RED et le dashboard Grafana sont exportés en fichiers texte dans Git. Une autre personne peut donc reconstruire toute la partie serveur, pas seulement le firmware.
+\item \textbf{Secrets hors de Git} : le \code{.\allowbreak{}gitignore} exclut \code{*.\allowbreak{}key}, \code{*.\allowbreak{}pem} et \code{secrets.\allowbreak{}h} (mot de passe Wi-Fi, clé HMAC). La fiche l'exige (section 2.2) ; un fichier \code{secrets.\allowbreak{}example.\allowbreak{}h} montre le format attendu.
+\end{itemize}
+
+\Needspace{6\baselineskip}\subsection*{Circulation des données entre les tâches}
+\addcontentsline{toc}{subsection}{\texorpdfstring{Circulation des données entre les tâches}{Circulation des données entre les tâches}}
+
+\begin{enumerate}
+\item \code{sensor\_\allowbreak{}task} lit le MPU6050 (FIFO) toutes les 20 ms et pousse les échantillons dans une file vers \code{ai\_\allowbreak{}task}.
+\item \code{sensor\_\allowbreak{}task} met aussi à jour un instantané (courant, tension, température) protégé par mutex.
+\item \code{control\_\allowbreak{}task} lit l'encodeur, calcule le PID et pilote le PWM, en respectant l'état (50 \% en DÉGRADÉ, 0 en ARRÊT/ALARME).
+\item \code{ai\_\allowbreak{}task} calcule les caractéristiques, l'inférence et l'indice de santé, puis demande un changement d'état si nécessaire.
+\item \code{net\_\allowbreak{}task} publie l'instantané et le résultat IA chaque seconde, et vérifie les commandes reçues avant de les appliquer.
+\item \code{safety\_\allowbreak{}task} surveille en permanence et coupe tout, quoi qu'en pensent les autres tâches.
+\end{enumerate}
+
+\input{fig_architecture}
+
+Les trois tâches du cœur 1 ne dépendent pas du réseau : si le Wi-Fi ou le PC tombe, la machine continue de réguler et de se protéger. Les tâches s'échangent les mesures par la boîte aux lettres remplie par \code{sensor\_\allowbreak{}task}, et seule \code{net\_\allowbreak{}task} parle au PC, en MQTT sur TLS mutuel.
+
+\section[\texorpdfstring{Environnement PC : ce qu'il faut installer}{Environnement PC : ce qu'il faut installer}]{Environnement PC : ce qu'il faut installer}
+
+Tous les outils serveur s'installent dans \textbf{\code{D:\allowbreak{}\textbackslash{}\allowbreak{}Io\allowbreak{}T}}, sans Docker : C: n'a plus que 1,6 Go libres, et Docker Desktop avec WSL2 en consomme plusieurs. Le résultat est équivalent à la fiche (mêmes logiciels, mêmes ports) ; on le justifie en une phrase dans le rapport.
+
+\begin{tablo}{|>{\raggedright\arraybackslash\hsize=0.714\hsize\linewidth=\hsize}X|>{\raggedright\arraybackslash\hsize=1.252\hsize\linewidth=\hsize}X|>{\raggedright\arraybackslash\hsize=2.012\hsize\linewidth=\hsize}X|>{\raggedright\arraybackslash\hsize=0.511\hsize\linewidth=\hsize}X|>{\raggedright\arraybackslash\hsize=0.511\hsize\linewidth=\hsize}X|}
+\hline
+\textbf{Outil} & \textbf{Rôle dans le projet} & \textbf{Où le trouver} & \textbf{Installé ?} & \textbf{Lot} \\ \hline
+\endfirsthead
+\hline
+\textbf{Outil} & \textbf{Rôle dans le projet} & \textbf{Où le trouver} & \textbf{Installé ?} & \textbf{Lot} \\ \hline
+\endhead
+ESP-IDF v6.1.1 + VS Code & Firmware de l'ESP32 & déjà en place & Oui (\code{D:\allowbreak{}\textbackslash{}\allowbreak{}Espressif}) & — \\ \hline
+Git + OpenSSL & Versions du code ; création des certificats & OpenSSL est fourni avec Git : \code{D:\allowbreak{}\textbackslash{}\allowbreak{}Git\textbackslash{}\allowbreak{}usr\textbackslash{}\allowbreak{}bin\textbackslash{}\allowbreak{}openssl.\allowbreak{}exe} & Oui & 4 \\ \hline
+Node.js 22 & Fait tourner Node-RED & \href{https://nodejs.org}{nodejs.org} & Oui (v22.20.0) & 3 \\ \hline
+Mosquitto 2.x & Broker MQTT & \href{https://mosquitto.org/download/}{mosquitto.org/download} & Non & 3 \\ \hline
+MQTT Explorer & Voir les messages MQTT en direct & \href{https://mqtt-explorer.com}{mqtt-explorer.com} & Non & 3 \\ \hline
+Node-RED & Reçoit les messages, les range dans InfluxDB & \href{https://nodered.org/docs/getting-started/windows}{nodered.org} & Non & 3 \\ \hline
+InfluxDB 2.7 OSS & Base de données des mesures & \href{https://portal.influxdata.com/downloads/}{portal.influxdata.com/downloads} & Non & 3 \\ \hline
+Grafana OSS & Tableau de bord & \href{https://grafana.com/grafana/download?platform=windows}{grafana.com/grafana/download} & Non & 3 \\ \hline
+Python 3.13 + bibliothèques & Collecte, IDS, scripts d'attaque & déjà en place ; bibliothèques via \code{pip} & Python oui, bibliothèques non & 3, 5, 6 \\ \hline
+Wireshark & Prouver que le trafic est chiffré (A1) & \href{https://www.wireshark.org/download.html}{wireshark.org} & Non & 4 \\ \hline
+Edge Impulse (compte web) & Entraîner et exporter le modèle d'IA & \href{https://studio.edgeimpulse.com}{studio.edgeimpulse.com} & Non & 5 \\ \hline
+\end{tablo}
+
+\Needspace{6\baselineskip}\subsection*{Installation pas à pas}
+\addcontentsline{toc}{subsection}{\texorpdfstring{Installation pas à pas}{Installation pas à pas}}
+
+Avant tout : créer le dossier et noter l'adresse IP du PC (elle sert aux certificats et à l'ESP32).
+
+\begin{codebox}
+\begin{Verbatim}
+New-Item -ItemType Directory -Force D:\IoT
+ipconfig
+\end{Verbatim}
+\end{codebox}
+
+Noter la ligne \textbf{Adresse IPv4} de la carte Wi-Fi (par exemple \code{192.\allowbreak{}168.\allowbreak{}1.\allowbreak{}50}). Si possible, fixer cette adresse dans la box (réservation DHCP), sinon les certificats et la configuration de l'ESP32 seront à refaire quand elle change.
+
+\textbf{Étape 1 — Mosquitto.} Télécharger \code{mosquitto-\allowbreak{}2.\allowbreak{}x-\allowbreak{}install-\allowbreak{}windows-\allowbreak{}x64.\allowbreak{}exe}, choisir le dossier \code{D:\allowbreak{}\textbackslash{}\allowbreak{}Io\allowbreak{}T\textbackslash{}\allowbreak{}mosquitto}, décocher « Service » (on le lance à la main pour voir les journaux). Tester avec \code{D:\allowbreak{}\textbackslash{}\allowbreak{}Io\allowbreak{}T\textbackslash{}\allowbreak{}mosquitto\textbackslash{}\allowbreak{}mosquitto.\allowbreak{}exe -\allowbreak{}v}. Au premier lancement, Windows demande l'accès réseau : autoriser sur \textbf{réseau privé}.
+
+\textbf{Étape 2 — MQTT Explorer.} Installer la version Windows dans \code{D:\allowbreak{}\textbackslash{}\allowbreak{}Io\allowbreak{}T\textbackslash{}\allowbreak{}mqtt-\allowbreak{}explorer}.
+
+\textbf{Étape 3 — Node-RED.} Rediriger d'abord npm vers D:, puis installer et lancer :
+
+\begin{codebox}
+\begin{Verbatim}
+npm config set prefix D:\IoT\npm
+npm config set cache D:\IoT\npm-cache
+npm install -g --unsafe-perm node-red
+D:\IoT\npm\node-red.cmd --userDir D:\IoT\node-red
+\end{Verbatim}
+\end{codebox}
+
+Ajouter \code{D:\allowbreak{}\textbackslash{}\allowbreak{}Io\allowbreak{}T\textbackslash{}\allowbreak{}npm} au PATH utilisateur pour taper simplement \code{node-\allowbreak{}red}. Interface : \url{http://localhost:1880}. Dans \emph{Manage palette}, installer \code{node-\allowbreak{}red-\allowbreak{}contrib-\allowbreak{}influxdb}.
+
+\textbf{Étape 4 — InfluxDB 2.7.} Télécharger l'archive Windows, l'extraire dans \code{D:\allowbreak{}\textbackslash{}\allowbreak{}Io\allowbreak{}T\textbackslash{}\allowbreak{}influxdb}, puis lancer en forçant les données sur D: :
+
+\begin{codebox}
+\begin{Verbatim}
+D:\IoT\influxdb\influxd.exe --bolt-path D:\IoT\influxdb\data\influxd.bolt --engine-path D:\IoT\influxdb\data\engine
+\end{Verbatim}
+\end{codebox}
+
+Ouvrir \url{http://localhost:8086}, créer l'organisation \code{usine}, le bucket \code{mesures}, et copier le \textbf{jeton (token)} d'accès. La version 2.7 est choisie plutôt que la 3 parce que son intégration avec Node-RED et Grafana est la plus documentée.
+
+\textbf{Étape 5 — Grafana.} Télécharger l'archive « Standalone Windows Binaries », l'extraire dans \code{D:\allowbreak{}\textbackslash{}\allowbreak{}Io\allowbreak{}T\textbackslash{}\allowbreak{}grafana}, lancer \code{bin\textbackslash{}\allowbreak{}grafana-\allowbreak{}server.\allowbreak{}exe} (ou \code{bin\textbackslash{}\allowbreak{}grafana.\allowbreak{}exe server} selon la version). Ouvrir \url{http://localhost:3000}, identifiant \code{admin} / \code{admin}.
+
+\textbf{Étape 6 — Python.} Créer un environnement dédié dans le projet (exclu de Git) et garder le cache pip sur D: :
+
+\begin{codebox}
+\begin{Verbatim}
+$env:PIP_CACHE_DIR = "D:\IoT\pip-cache"
+python -m venv pc\.venv
+pc\.venv\Scripts\Activate.ps1
+pip install paho-mqtt pandas numpy scikit-learn matplotlib requests pyserial
+\end{Verbatim}
+\end{codebox}
+
+\textbf{Étape 7 — Wireshark.} Installer dans \code{D:\allowbreak{}\textbackslash{}\allowbreak{}Io\allowbreak{}T\textbackslash{}\allowbreak{}wireshark}, avec \textbf{Npcap} (proposé par l'installeur).
+
+\textbf{Étape 8 — Edge Impulse.} Créer un compte gratuit, puis un projet « mini-usine ». Rien à installer : l'entraînement se fait dans le navigateur.
+
+\textbf{Test de l'environnement (fin du J1).}
+
+\begin{tablo}{|>{\raggedright\arraybackslash\hsize=0.531\hsize\linewidth=\hsize}X|>{\raggedright\arraybackslash\hsize=1.514\hsize\linewidth=\hsize}X|>{\raggedright\arraybackslash\hsize=0.954\hsize\linewidth=\hsize}X|}
+\hline
+\textbf{Test} & \textbf{Commande / action} & \textbf{Résultat attendu} \\ \hline
+\endfirsthead
+\hline
+\textbf{Test} & \textbf{Commande / action} & \textbf{Résultat attendu} \\ \hline
+\endhead
+Broker vivant & Terminal 1 : \code{mosquitto.\allowbreak{}exe -\allowbreak{}v} ; terminal 2 : \code{mosquitto\_\allowbreak{}sub -\allowbreak{}t test} ; terminal 3 : \code{mosquitto\_\allowbreak{}pub -\allowbreak{}t test -\allowbreak{}m ok} & \code{ok} s'affiche dans le terminal 2 \\ \hline
+Node-RED & Ouvrir \url{http://localhost:1880} & Éditeur de flux visible \\ \hline
+InfluxDB & Ouvrir \url{http://localhost:8086} & Bucket \code{mesures} créé \\ \hline
+Grafana & Ouvrir \url{http://localhost:3000} & Connexion admin OK \\ \hline
+Python & \code{python -\allowbreak{}c "import sklearn,\allowbreak{} paho.\allowbreak{}mqtt"} & Aucune erreur \\ \hline
+Espace disque & \code{Get-\allowbreak{}PSDrive C} & C: n'a pas perdu plus de 100 Mo \\ \hline
+\end{tablo}
+
+\Needspace{6\baselineskip}\subsection*{Bibliothèques côté ESP32}
+\addcontentsline{toc}{subsection}{\texorpdfstring{Bibliothèques côté ESP32}{Bibliothèques côté ESP32}}
+
+Dans ESP-IDF v6, plusieurs bibliothèques ne sont plus fournies d'office : elles viennent du \textbf{registre de composants} (\href{https://components.espressif.com}{components.espressif.com}). On les déclare une fois, ESP-IDF les télécharge à la compilation suivante (\code{idf.\allowbreak{}py reconfigure}).
+
+\begin{tablo}{|>{\raggedright\arraybackslash\hsize=0.557\hsize\linewidth=\hsize}X|>{\raggedright\arraybackslash\hsize=1.933\hsize\linewidth=\hsize}X|>{\raggedright\arraybackslash\hsize=0.510\hsize\linewidth=\hsize}X|}
+\hline
+\textbf{Composant} & \textbf{Commande} & \textbf{Lot} \\ \hline
+\endfirsthead
+\hline
+\textbf{Composant} & \textbf{Commande} & \textbf{Lot} \\ \hline
+\endhead
+1-Wire + DS18B20 & \code{idf.\allowbreak{}py add-\allowbreak{}dependency "espressif/\allowbreak{}ds18b20\^{}0.\allowbreak{}1.\allowbreak{}0"} & 1 \\ \hline
+MQTT & \code{idf.\allowbreak{}py add-\allowbreak{}dependency "espressif/\allowbreak{}mqtt\^{}1.\allowbreak{}0.\allowbreak{}0"} & 3 \\ \hline
+JSON & \code{idf.\allowbreak{}py add-\allowbreak{}dependency "espressif/\allowbreak{}cjson\^{}1.\allowbreak{}7.\allowbreak{}19"} & 3 \\ \hline
+FFT et DSP & \code{idf.\allowbreak{}py add-\allowbreak{}dependency "espressif/\allowbreak{}esp-\allowbreak{}dsp"} & 5 \\ \hline
+\end{tablo}
+
+Déjà inclus dans ESP-IDF : pilotes I2C (\code{driver/\allowbreak{}i2c\_\allowbreak{}master.\allowbreak{}h}), PCNT (\code{driver/\allowbreak{}pulse\_\allowbreak{}cnt.\allowbreak{}h}), LEDC (\code{driver/\allowbreak{}ledc.\allowbreak{}h}), écran SSD1306 (\code{esp\_\allowbreak{}lcd\_\allowbreak{}panel\_\allowbreak{}ssd1306.\allowbreak{}h}), Wi-Fi, NVS, SNTP, Mbed TLS. Les numéros de version exacts sont à confirmer sur la page de chaque composant au moment de l'ajout.
+
+\clearpage
+\section[\texorpdfstring{Lot 1 — Capteurs (J1–J2, 7–8 décembre)}{Lot 1 — Capteurs (J1–J2, 7–8 décembre)}]{Lot 1 — Capteurs (J1–J2, 7–8 décembre)}
+
+\textbf{Objectif.} La tâche \code{sensor\_\allowbreak{}task} lit tous les capteurs toutes les 20 ms (50 Hz) et dépose une mesure complète dans une « boîte aux lettres » que les autres tâches consultent.
+
+\textbf{Pourquoi en premier.} Tout le reste en dépend : la régulation (lot 2) a besoin de la vitesse, le tableau de bord (lot 3) de valeurs à afficher, et l'IA (lot 5) de données propres. Un capteur faux découvert au lot 5 coûterait toute la collecte.
+
+\Needspace{6\baselineskip}\subsection*{Notions à comprendre}
+\addcontentsline{toc}{subsection}{\texorpdfstring{Notions à comprendre}{Notions à comprendre}}
+
+\begin{itemize}
+\item \textbf{I2C} : bus à 2 fils (SDA données, SCL horloge) partagé par plusieurs puces. Chaque puce a une \textbf{adresse} sur 7 bits (MPU6050 \code{0x68}, INA226 \code{0x40}, OLED \code{0x3C}). Le bus a besoin de résistances de rappel (pull-up) de 4,7 kΩ vers 3,3 V ; la plupart des modules les ont déjà. On parle à une puce en écrivant le numéro d'un \textbf{registre} puis en lisant ou écrivant sa valeur.
+\item \textbf{Nouveau pilote I2C d'ESP-IDF} (\code{driver/\allowbreak{}i2c\_\allowbreak{}master.\allowbreak{}h}) : on crée un bus (\code{i2c\_\allowbreak{}new\_\allowbreak{}master\_\allowbreak{}bus}), on y ajoute chaque puce (\code{i2c\_\allowbreak{}master\_\allowbreak{}bus\_\allowbreak{}add\_\allowbreak{}device}), puis on lit avec \code{i2c\_\allowbreak{}master\_\allowbreak{}transmit\_\allowbreak{}receive}. L'ancien pilote \code{driver/\allowbreak{}i2c.\allowbreak{}h} est obsolète : ne pas copier d'exemples qui l'utilisent.
+\item \textbf{1-Wire} : bus à un seul fil pour le DS18B20. Une conversion de température à 12 bits prend \textbf{750 ms} : on ne la lit donc pas toutes les 20 ms mais une fois par seconde.
+\item \textbf{PCNT (Pulse Counter)} : périphérique matériel de l'ESP32 qui compte les impulsions du codeur sans occuper le processeur. Vitesse (tr/min) = impulsions comptées ÷ impulsions par tour ÷ durée × 60.
+\item \textbf{Valeur efficace (RMS)} : mesure de l'intensité d'une vibration sur une fenêtre de temps. RMS = racine de la moyenne des carrés des écarts. On retire la gravité (1 g) avant le calcul.
+\item \textbf{Boîte aux lettres FreeRTOS} : une file d'attente de longueur 1 écrite avec \code{x\allowbreak{}Queue\allowbreak{}Overwrite} et lue avec \code{x\allowbreak{}Queue\allowbreak{}Peek}. Le lecteur a toujours la dernière mesure, sans verrou à gérer : c'est plus simple et plus sûr qu'une variable globale protégée par un mutex.
+\end{itemize}
+
+\Needspace{6\baselineskip}\subsection*{Bibliothèques}
+\addcontentsline{toc}{subsection}{\texorpdfstring{Bibliothèques}{Bibliothèques}}
+
+\begin{tablo}{|>{\raggedright\arraybackslash\hsize=0.505\hsize\linewidth=\hsize}X|>{\raggedright\arraybackslash\hsize=0.956\hsize\linewidth=\hsize}X|>{\raggedright\arraybackslash\hsize=1.539\hsize\linewidth=\hsize}X|}
+\hline
+\textbf{Besoin} & \textbf{Solution} & \textbf{Source / installation} \\ \hline
+\endfirsthead
+\hline
+\textbf{Besoin} & \textbf{Solution} & \textbf{Source / installation} \\ \hline
+\endhead
+I2C & \code{driver/\allowbreak{}i2c\_\allowbreak{}master.\allowbreak{}h} & inclus dans ESP-IDF \\ \hline
+MPU6050 & pilote maison dans \code{components/\allowbreak{}mpu6050} & datasheet et carte des registres sur \href{https://invensense.tdk.com}{invensense.tdk.com} \\ \hline
+INA226 & pilote maison dans \code{components/\allowbreak{}ina226} & datasheet sur \href{https://www.ti.com/product/INA226}{ti.com/product/INA226} \\ \hline
+DS18B20 & \code{espressif/\allowbreak{}ds18b20} (tire \code{espressif/\allowbreak{}onewire\_\allowbreak{}bus}) & \code{idf.\allowbreak{}py add-\allowbreak{}dependency "espressif/\allowbreak{}ds18b20\^{}0.\allowbreak{}1.\allowbreak{}0"} puis \code{idf.\allowbreak{}py reconfigure} \\ \hline
+Codeur & \code{driver/\allowbreak{}pulse\_\allowbreak{}cnt.\allowbreak{}h} & inclus dans ESP-IDF \\ \hline
+\end{tablo}
+
+\textbf{Pourquoi écrire soi-même les pilotes MPU6050 et INA226 ?} Chacun ne demande que trois ou quatre registres, et les composants tiers du registre visent souvent l'ancien pilote I2C. Écrire 80 lignes que l'on comprend vaut mieux qu'importer 800 lignes que l'on ne peut pas déboguer, et le rapport peut les expliquer. Chaque pilote est un \textbf{composant} séparé (dossier \code{components/\allowbreak{}}) pour pouvoir le tester seul et le réutiliser. Création :
+
+\begin{codebox}
+\begin{Verbatim}
+idf.py create-component -C components mpu6050
+idf.py create-component -C components ina226
+\end{Verbatim}
+\end{codebox}
+
+Puis dans \code{main/\allowbreak{}CMake\allowbreak{}Lists.\allowbreak{}txt}, ajouter \code{REQUIRES mpu6050 ina226} à \code{idf\_\allowbreak{}component\_\allowbreak{}register}.
+
+\Needspace{6\baselineskip}\subsection*{Sous-étapes}
+\addcontentsline{toc}{subsection}{\texorpdfstring{Sous-étapes}{Sous-étapes}}
+
+\textbf{1.1 — Câblage et scan du bus I2C.} Brancher les trois modules I2C sur SDA = GPIO 8, SCL = GPIO 9, 3,3 V et GND. Écrire dans \code{sensors.\allowbreak{}c} une fonction de démarrage qui crée le bus à 400 kHz puis appelle \code{i2c\_\allowbreak{}master\_\allowbreak{}probe} pour chaque adresse de \code{0x08} à \code{0x77} et affiche celles qui répondent.
+
+\begin{codebox}
+\begin{Verbatim}
+i2c_master_bus_config_t bus_cfg = {
+    .i2c_port = I2C_NUM_0,
+    .sda_io_num = PIN_I2C_SDA,
+    .scl_io_num = PIN_I2C_SCL,
+    .clk_source = I2C_CLK_SRC_DEFAULT,
+    .glitch_ignore_cnt = 7,
+    .flags.enable_internal_pullup = true,
+};
+i2c_master_bus_handle_t bus;
+ESP_ERROR_CHECK(i2c_new_master_bus(&bus_cfg, &bus));
+for (uint8_t a = 0x08; a < 0x78; a++) {
+    if (i2c_master_probe(bus, a, 50) == ESP_OK) ESP_LOGI(TAG, "I2C 0x%02X", a);
+}
+\end{Verbatim}
+\end{codebox}
+
+\textbf{1.2 — MPU6050 : réveil et identité.} Écrire \code{0x00} dans le registre \code{PWR\_\allowbreak{}MGMT\_\allowbreak{}1} (\code{0x6B}) pour sortir la puce du sommeil, lire \code{WHO\_\allowbreak{}AM\_\allowbreak{}I} (\code{0x75}), régler \code{ACCEL\_\allowbreak{}CONFIG} (\code{0x1C}) à ±2 g (\code{0x00}), soit 16 384 unités par g.
+
+\textbf{1.3 — MPU6050 : lecture.} Lire 6 octets à partir de \code{ACCEL\_\allowbreak{}XOUT\_\allowbreak{}H} (\code{0x3B}). Chaque axe est un entier signé de 16 bits, \textbf{octet de poids fort en premier} : \code{int16\_\allowbreak{}t ax =\allowbreak{} (buf[0] << 8) |\allowbreak{} buf[1];}. Convertir en g en divisant par 16 384.
+
+\textbf{1.4 — Indicateur de vibration.} Dans \code{sensor\_\allowbreak{}task}, garder les 50 dernières normes d'accélération (1 seconde), soustraire 1 g, calculer le RMS. C'est la grandeur que l'IA utilisera au lot 5.
+
+\textbf{1.5 — INA226.} Vérifier l'identité (registre \code{0x\allowbreak{}FE} doit valoir \code{0x5449}). Lire la résistance de shunt sur le module (souvent marquée \code{R100} = 0,1 Ω). Écrire la calibration \code{CAL =\allowbreak{} 0,\allowbreak{}00512 ÷ (pas de courant × R\_\allowbreak{}shunt)} dans le registre \code{0x05} : avec un pas de 1 mA et 0,1 Ω, CAL = 51. Lire la tension bus (registre \code{0x02}, 1,25 mV par unité) et le courant (registre \code{0x04}, 1 mA par unité).
+
+\textbf{1.6 — DS18B20.} Ajouter le composant, initialiser le bus 1-Wire sur GPIO 10 (résistance de 4,7 kΩ entre données et 3,3 V obligatoire), lancer une conversion, et ne lire le résultat qu'une itération sur 50 (toutes les secondes).
+
+\textbf{1.7 — Codeur avec PCNT.} Créer une unité PCNT sur GPIO 11 qui compte les fronts montants. Toutes les 20 ms, lire le compteur, le remettre à zéro, en déduire la vitesse. Mesurer d'abord le nombre d'impulsions par tour à la main (voir les tests).
+
+\textbf{1.8 — Intégration dans \code{sensor\_\allowbreak{}task}.} Créer \code{shared.\allowbreak{}h} avec la structure commune et la boîte aux lettres :
+
+\begin{codebox}
+\begin{Verbatim}
+typedef struct {
+    int64_t t_us;          // horodatage esp_timer_get_time()
+    float   vib_rms_g;     // vibration RMS sur 1 s
+    float   ax, ay, az;    // accélération en g
+    float   current_ma, bus_v;
+    float   temp_c;
+    float   speed_rpm;
+} sensor_data_t;
+
+extern QueueHandle_t g_sensor_mbox;   // longueur 1, xQueueOverwrite / xQueuePeek
+\end{Verbatim}
+\end{codebox}
+
+La boucle utilise \code{v\allowbreak{}Task\allowbreak{}Delay\allowbreak{}Until} (période exacte de 20 ms, même si la lecture prend un temps variable), et affiche une ligne de résumé toutes les secondes.
+
+\Needspace{6\baselineskip}\subsection*{Tests de validation du lot 1}
+\addcontentsline{toc}{subsection}{\texorpdfstring{Tests de validation du lot 1}{Tests de validation du lot 1}}
+
+\begin{tablo}{|>{\raggedright\arraybackslash\hsize=0.510\hsize\linewidth=\hsize}X|>{\raggedright\arraybackslash\hsize=0.510\hsize\linewidth=\hsize}X|>{\raggedright\arraybackslash\hsize=1.451\hsize\linewidth=\hsize}X|>{\raggedright\arraybackslash\hsize=1.529\hsize\linewidth=\hsize}X|}
+\hline
+\textbf{\#} & \textbf{Test} & \textbf{Méthode} & \textbf{Attendu} \\ \hline
+\endfirsthead
+\hline
+\textbf{\#} & \textbf{Test} & \textbf{Méthode} & \textbf{Attendu} \\ \hline
+\endhead
+T1.1 & Scan I2C & Moniteur série au démarrage & Exactement \code{0x3C}, \code{0x40}, \code{0x68} \\ \hline
+T1.2 & Identité MPU6050 & Lire \code{WHO\_\allowbreak{}AM\_\allowbreak{}I} & \code{0x68} \\ \hline
+T1.3 & Gravité & Carte posée à plat, immobile & az entre 0,95 et 1,05 g ; ax, ay entre −0,05 et 0,05 g \\ \hline
+T1.4 & Axes & Basculer la carte de 90° sur chaque côté & Le 1 g passe sur l'axe attendu, signe cohérent \\ \hline
+T1.5 & Vibration & Moteur arrêté, puis convoyeur en marche, puis tapoter le support & RMS < 0,02 g arrêté ; nettement plus haut en marche ; pic quand on tapote. Noter les trois valeurs dans le journal \\ \hline
+T1.6 & Identité INA226 & Lire \code{0x\allowbreak{}FE} & \code{0x5449} \\ \hline
+T1.7 & Tension & Comparer avec un multimètre & Écart < 2 \% \\ \hline
+T1.8 & Courant & Multimètre en série, moteur en marche & Écart < 5 \% \\ \hline
+T1.9 & Température & Air ambiant, puis capteur serré dans la main 30 s & 18–28 °C, puis hausse de plus de 3 °C \\ \hline
+T1.10 & Impulsions par tour & Faire 10 tours à la main, lire le compteur & Compteur ÷ 10 = valeur constante d'un essai à l'autre (à noter dans \code{config.\allowbreak{}h}) \\ \hline
+T1.11 & Vitesse stable & Moteur à tension fixe pendant 30 s & Variation < 3 \% \\ \hline
+T1.12 & Période & Mesurer l'écart entre deux itérations avec \code{esp\_\allowbreak{}timer\_\allowbreak{}get\_\allowbreak{}time()} sur 1 000 cycles & Moyenne 20 ms, écart maximal < 1 ms \\ \hline
+T1.13 & Pile & \code{ux\allowbreak{}Task\allowbreak{}Get\allowbreak{}Stack\allowbreak{}High\allowbreak{}Water\allowbreak{}Mark(NULL)} & Plus de 1 000 octets libres \\ \hline
+T1.14 & Débranchement & Retirer le MPU6050 en marche & Erreur journalisée, pas de redémarrage (\code{ESP\_\allowbreak{}ERROR\_\allowbreak{}CHECK} interdit dans la boucle) \\ \hline
+\end{tablo}
+
+\Needspace{6\baselineskip}\subsection*{Pièges connus}
+\addcontentsline{toc}{subsection}{\texorpdfstring{Pièges connus}{Pièges connus}}
+
+\begin{itemize}
+\item \textbf{Broches interdites} : sur le module N16R8, les GPIO 35, 36 et 37 sont reliés à la PSRAM octale et les GPIO 26 à 32 à la flash. Les broches 0, 3, 45 et 46 sont des broches de démarrage (strapping). \code{config.\allowbreak{}h} les évite déjà ; ne pas en ajouter.
+\item \textbf{Modules en 5 V} : certains modules I2C relèvent SDA/SCL à 5 V. Les alimenter en 3,3 V.
+\item \textbf{Ordre des octets} : MPU6050 et INA226 envoient l'octet de poids fort en premier ; l'ESP32 stocke l'inverse. Toujours recomposer à la main.
+\item \textbf{\code{ESP\_\allowbreak{}ERROR\_\allowbreak{}CHECK} dans une boucle} : il redémarre la carte à la première erreur de lecture. Le garder pour l'initialisation, tester le code de retour dans la boucle.
+\end{itemize}
+
+\textbf{Fin du lot} : tous les tests passent, valeurs notées dans \code{docs/\allowbreak{}journal.\allowbreak{}md}, commit \code{lot1:\allowbreak{} capteurs validés}.
+
+\clearpage
+\section[\texorpdfstring{Lot 2 — Moteur, régulation PID et sécurité (J3–J4, 9–10 décembre)}{Lot 2 — Moteur, régulation PID et sécurité (J3–J4, 9–10 décembre)}]{Lot 2 — Moteur, régulation PID et sécurité (J3–J4, 9–10 décembre)}
+
+\textbf{Objectif.} Le convoyeur tient une vitesse de consigne malgré la charge, et toute situation dangereuse coupe le moteur en moins de 50 ms, quelle que soit la charge des autres tâches.
+
+\textbf{Pourquoi maintenant.} C'est le cœur « usine » du projet, et il ne dépend que des capteurs du lot 1. La sécurité doit être en place \textbf{avant} de brancher le réseau : on ne veut jamais qu'un bug réseau ou une commande MQTT puisse empêcher l'arrêt d'urgence.
+
+\Needspace{6\baselineskip}\subsection*{Notions à comprendre}
+\addcontentsline{toc}{subsection}{\texorpdfstring{Notions à comprendre}{Notions à comprendre}}
+
+\begin{itemize}
+\item \textbf{PWM (modulation de largeur d'impulsion)} : on commute la tension du moteur très vite ; le rapport cyclique (pourcentage du temps à l'état haut) règle la vitesse. À 20 kHz, la fréquence est inaudible. Sur l'ESP32, c'est le périphérique \textbf{LEDC} (\code{driver/\allowbreak{}ledc.\allowbreak{}h}).
+\item \textbf{Pont en H} : le module de puissance entre l'ESP32 et le moteur. Deux entrées (GPIO 4 et 5) : PWM sur l'une et 0 sur l'autre pour un sens de rotation, l'inverse pour l'autre sens, 0 sur les deux pour l'arrêt. La broche FAULT (GPIO 38) passe à 0 en cas de surintensité ou de surchauffe du pont.
+\item \textbf{Servomoteur} : commandé par une impulsion de 0,5 à 2,5 ms répétée à 50 Hz ; la largeur fixe l'angle. Également sur LEDC, avec un autre timer.
+\item \textbf{Régulateur PID} : calcule la commande à partir de l'erreur e = consigne − mesure. \textbf{P} (proportionnel) réagit à l'erreur actuelle, \textbf{I} (intégral) supprime l'erreur qui reste en régime établi, \textbf{D} (dérivé) freine les dépassements. Forme discrète, avec dt = 50 ms :
+\end{itemize}
+
+\begin{codebox}
+\begin{Verbatim}
+float pid_update(pid_t *p, float consigne, float mesure, float dt) {
+    float e = consigne - mesure;
+    p->integ += p->ki * e * dt;
+    p->integ = clampf(p->integ, p->out_min, p->out_max);   // anti-emballement
+    float d = (mesure - p->prev_mesure) / dt;              // dérivée sur la mesure
+    p->prev_mesure = mesure;
+    return clampf(p->kp * e + p->integ - p->kd * d, p->out_min, p->out_max);
+}
+\end{Verbatim}
+\end{codebox}
+
+\begin{itemize}
+\item \textbf{Anti-emballement (anti-windup)} : sans la limite de l'intégrale, quand le moteur est bloqué, l'intégrale grossit sans fin et le moteur s'emballe une fois débloqué.
+\item \textbf{Dérivée sur la mesure} : dériver la mesure plutôt que l'erreur évite un à-coup de commande à chaque changement de consigne.
+\item \textbf{Sécurité en couches} : (1) matérielle, le bouton d'arrêt d'urgence coupe aussi le relais électriquement ; (2) logicielle prioritaire, \code{safety\_\allowbreak{}task} à la priorité 24 sur le cœur 1 ; (3) chien de garde (watchdog) qui redémarre la carte si une tâche critique se fige.
+\end{itemize}
+
+\Needspace{6\baselineskip}\subsection*{Bibliothèques}
+\addcontentsline{toc}{subsection}{\texorpdfstring{Bibliothèques}{Bibliothèques}}
+
+\begin{tablo}{|>{\raggedright\arraybackslash\hsize=0.663\hsize\linewidth=\hsize}X|>{\raggedright\arraybackslash\hsize=0.834\hsize\linewidth=\hsize}X|>{\raggedright\arraybackslash\hsize=1.503\hsize\linewidth=\hsize}X|}
+\hline
+\textbf{Besoin} & \textbf{Solution} & \textbf{Source} \\ \hline
+\endfirsthead
+\hline
+\textbf{Besoin} & \textbf{Solution} & \textbf{Source} \\ \hline
+\endhead
+PWM moteur et servo & \code{driver/\allowbreak{}ledc.\allowbreak{}h} & inclus dans ESP-IDF ; guide « LED Control (LEDC) » sur \href{https://docs.espressif.com/projects/esp-idf/en/latest/esp32s3/api-reference/peripherals/ledc.html}{docs.espressif.com} \\ \hline
+Interruptions FAULT et ALERT & \code{driver/\allowbreak{}gpio.\allowbreak{}h} (\code{gpio\_\allowbreak{}install\_\allowbreak{}isr\_\allowbreak{}service}) & inclus \\ \hline
+Chien de garde des tâches & \code{esp\_\allowbreak{}task\_\allowbreak{}wdt.\allowbreak{}h} & inclus \\ \hline
+PID & composant maison \code{components/\allowbreak{}pid} & à écrire (40 lignes) \\ \hline
+\end{tablo}
+
+\Needspace{6\baselineskip}\subsection*{Sous-étapes}
+\addcontentsline{toc}{subsection}{\texorpdfstring{Sous-étapes}{Sous-étapes}}
+
+\textbf{2.1 — PWM moteur en boucle ouverte.} Dans \code{control.\allowbreak{}c}, configurer un timer LEDC à 20 kHz avec 10 bits de résolution (valeurs 0 à 1023) et deux canaux sur GPIO 4 et 5. Écrire \code{motor\_\allowbreak{}set(float duty)} avec duty de −1 à +1 (signe = sens). Tester des paliers 0 \%, 25 \%, 50 \%, 75 \%, 100 \% et noter la vitesse mesurée à chaque palier : c'est la \textbf{caractéristique} du moteur, utile pour régler le PID.
+
+\textbf{2.2 — Servo et ventilateur.} Second timer LEDC à 50 Hz pour le servo (GPIO 6), \code{servo\_\allowbreak{}set\_\allowbreak{}angle(deg)} qui convertit 0–180° en 0,5–2,5 ms. Ventilateur (GPIO 16) en tout-ou-rien, piloté par la température : marche au-dessus de 35 °C, arrêt sous 32 °C (l'écart de 3 °C, appelé \textbf{hystérésis}, évite qu'il claque en permanence autour du seuil).
+
+\textbf{2.3 — Composant PID.} \code{idf.\allowbreak{}py create-\allowbreak{}component -\allowbreak{}C components pid}, y placer la structure et \code{pid\_\allowbreak{}update} ci-dessus, plus \code{pid\_\allowbreak{}reset} (à appeler à chaque passage en NORMAL pour vider l'intégrale).
+
+\textbf{2.4 — Réglage du PID.} Méthode manuelle, convoyeur vide, consigne fixe à 60 \% de la vitesse maximale mesurée en 2.1 :
+
+\begin{itemize}
+\item Ki = Kd = 0. Augmenter Kp jusqu'à ce que la vitesse oscille, puis prendre la moitié de cette valeur.
+\item Augmenter Ki jusqu'à ce que l'erreur résiduelle disparaisse en moins de 2 s sans dépassement de plus de 10 \%.
+\item Kd reste en général à 0 pour un moteur : la mesure de vitesse est trop bruitée. Ne l'ajouter que si le dépassement reste trop fort.
+\end{itemize}
+
+Pour voir la réponse, afficher \code{t;consigne;mesure;commande} à chaque cycle dans le moniteur, copier dans un fichier \code{.\allowbreak{}csv} et tracer avec Python (\code{pandas} + \code{matplotlib}). Ces courbes vont dans le rapport.
+
+\textbf{2.5 — Sources de défaut.} Ajouter dans \code{safety.\allowbreak{}c} :
+
+\begin{tablo}{|>{\raggedright\arraybackslash\hsize=0.660\hsize\linewidth=\hsize}X|>{\raggedright\arraybackslash\hsize=1.686\hsize\linewidth=\hsize}X|>{\raggedright\arraybackslash\hsize=0.654\hsize\linewidth=\hsize}X|}
+\hline
+\textbf{Défaut} & \textbf{Détection} & \textbf{Réaction} \\ \hline
+\endfirsthead
+\hline
+\textbf{Défaut} & \textbf{Détection} & \textbf{Réaction} \\ \hline
+\endhead
+Arrêt d'urgence & GPIO 15 à 0 (déjà fait) & ALARME, relais coupé \\ \hline
+Défaut du pont & GPIO 38 à 0, interruption & ALARME \\ \hline
+Surintensité & broche ALERT de l'INA226 (GPIO 21), seuil réglé dans son registre \code{0x07} & ALARME \\ \hline
+Moteur bloqué & commande > 50 \% et vitesse < 5 \% pendant 1 s & ALARME \\ \hline
+Surchauffe & température > 50 °C & DÉGRADÉ (vitesse limitée à 50 \%) \\ \hline
+Capteurs muets & dernière mesure de la boîte aux lettres plus vieille que 100 ms & ARRÊT \\ \hline
+\end{tablo}
+
+Les interruptions (FAULT, ALERT) ne font rien d'autre que notifier \code{safety\_\allowbreak{}task} (\code{v\allowbreak{}Task\allowbreak{}Notify\allowbreak{}Give\allowbreak{}From\allowbreak{}ISR}) : on ne fait jamais de travail long dans une interruption.
+
+\textbf{2.6 — Chien de garde.} Inscrire \code{safety\_\allowbreak{}task}, \code{sensor\_\allowbreak{}task} et \code{control\_\allowbreak{}task} au watchdog avec un délai de 1 s (\code{esp\_\allowbreak{}task\_\allowbreak{}wdt\_\allowbreak{}add}, puis \code{esp\_\allowbreak{}task\_\allowbreak{}wdt\_\allowbreak{}reset} à chaque tour de boucle).
+
+\textbf{2.7 — Mode DÉGRADÉ et acquittement.} En DÉGRADÉ, \code{control\_\allowbreak{}task} borne la consigne à 50 \%. On sort d'ALARME seulement par le bouton d'acquittement (GPIO 18) \textbf{et} si plus aucun défaut n'est présent ; on repasse alors en ARRÊT, jamais directement en NORMAL.
+
+\Needspace{6\baselineskip}\subsection*{Tests de validation du lot 2}
+\addcontentsline{toc}{subsection}{\texorpdfstring{Tests de validation du lot 2}{Tests de validation du lot 2}}
+
+\begin{tablo}{|>{\raggedright\arraybackslash\hsize=0.509\hsize\linewidth=\hsize}X|>{\raggedright\arraybackslash\hsize=0.518\hsize\linewidth=\hsize}X|>{\raggedright\arraybackslash\hsize=1.578\hsize\linewidth=\hsize}X|>{\raggedright\arraybackslash\hsize=1.394\hsize\linewidth=\hsize}X|}
+\hline
+\textbf{\#} & \textbf{Test} & \textbf{Méthode} & \textbf{Attendu} \\ \hline
+\endfirsthead
+\hline
+\textbf{\#} & \textbf{Test} & \textbf{Méthode} & \textbf{Attendu} \\ \hline
+\endhead
+T2.1 & Sens et arrêt & duty +0,5, −0,5, 0 & Le convoyeur avance, recule, s'arrête \\ \hline
+T2.2 & Caractéristique & Paliers 0 à 100 \% & Vitesse croissante, notée dans le journal ; zone morte (vitesse nulle) identifiée \\ \hline
+T2.3 & Servo & Angles 0°, 90°, 180° & Positions nettes, pas de tremblement \\ \hline
+T2.4 & Ventilateur & Chauffer le DS18B20 à la main ou avec un sèche-cheveux & Marche à 35 °C, arrêt à 32 °C \\ \hline
+T2.5 & Réponse PID & Échelon de consigne 0 → 60 \% & Temps de montée < 1 s, dépassement < 10 \%, erreur finale < 3 \% \\ \hline
+T2.6 & Perturbation & Freiner la bande à la main & La vitesse revient à la consigne en moins de 2 s \\ \hline
+T2.7 & Temps d'arrêt d'urgence & Horodater l'appui (front sur GPIO 15) et la coupure du relais avec \code{esp\_\allowbreak{}timer\_\allowbreak{}get\_\allowbreak{}time()} & < 50 ms sur 10 essais \\ \hline
+T2.8 & Arrêt matériel & Version de test qui force le relais à 1 en permanence, puis appui sur l'arrêt d'urgence & Moteur coupé quand même : le bouton est câblé en série avec l'alimentation du pont \\ \hline
+T2.9 & Moteur bloqué & Bloquer la bande & ALARME en \textbackslash{}\textasciitilde{}1 s, buzzer \\ \hline
+T2.10 & Capteurs muets & Suspendre \code{sensor\_\allowbreak{}task} (\code{v\allowbreak{}Task\allowbreak{}Suspend}) depuis une commande de test & ARRÊT en < 200 ms \\ \hline
+T2.11 & Acquittement & Appuyer sur ACK avec l'arrêt d'urgence encore enfoncé & Refusé, reste en ALARME \\ \hline
+T2.12 & Watchdog & Boucle infinie volontaire dans \code{control\_\allowbreak{}task} (version de test) & Message \code{task\_\allowbreak{}wdt}, redémarrage \\ \hline
+T2.13 & Charge & Charger le cœur 0 (boucle de calcul dans une tâche de test) & T2.7 toujours < 50 ms \\ \hline
+\end{tablo}
+
+\Needspace{6\baselineskip}\subsection*{Pièges connus}
+\addcontentsline{toc}{subsection}{\texorpdfstring{Pièges connus}{Pièges connus}}
+
+\begin{itemize}
+\item \textbf{Masse commune} : la masse de l'alimentation moteur et celle de l'ESP32 doivent être reliées, sinon la PWM n'a pas de référence.
+\item \textbf{Parasites moteur} : un condensateur de 100 nF soudé aux bornes du moteur et un condensateur de 470 µF sur l'alimentation du pont évitent les redémarrages intempestifs de l'ESP32 au démarrage du moteur.
+\item \textbf{Zone morte} : en dessous d'un certain rapport cyclique, le moteur ne tourne pas. Limiter la commande minimale du PID juste au-dessus.
+\item \textbf{Relais au démarrage} : il doit rester coupé tant que l'état n'est pas NORMAL (c'est déjà le cas dans \code{safety.\allowbreak{}c} : vérifier qu'un redémarrage de la carte ne fait pas claquer le relais).
+\end{itemize}
+
+\textbf{Fin du lot} : courbes PID enregistrées dans \code{docs/\allowbreak{}}, temps d'arrêt mesuré, commit \code{lot2:\allowbreak{} moteur et sécurité validés}.
+
+\clearpage
+\section[\texorpdfstring{Lot 3 — Wi-Fi, MQTT et tableau de bord (J5–J6, 11–12 décembre)}{Lot 3 — Wi-Fi, MQTT et tableau de bord (J5–J6, 11–12 décembre)}]{Lot 3 — Wi-Fi, MQTT et tableau de bord (J5–J6, 11–12 décembre)}
+
+\textbf{Objectif.} Les mesures partent de l'ESP32 une fois par seconde, passent par Mosquitto et Node-RED, sont stockées dans InfluxDB et s'affichent en direct dans Grafana. Des commandes simples (marche, arrêt, consigne) reviennent vers la machine.
+
+\textbf{Pourquoi d'abord sans chiffrement.} On construit la chaîne \textbf{en clair} (port 1883) puis on la sécurise au lot 4. Si on active TLS tout de suite et que rien n'arrive, on ne sait pas si la faute vient du Wi-Fi, du broker, du sujet MQTT ou du certificat. Une couche à la fois. Le port 1883 sera fermé à la fin du lot 4.
+
+\Needspace{6\baselineskip}\subsection*{Notions à comprendre}
+\addcontentsline{toc}{subsection}{\texorpdfstring{Notions à comprendre}{Notions à comprendre}}
+
+\begin{itemize}
+\item \textbf{Wi-Fi station} : l'ESP32 se connecte à la box comme un téléphone. ESP-IDF signale chaque étape par des \textbf{événements} (\code{WIFI\_\allowbreak{}EVENT\_\allowbreak{}STA\_\allowbreak{}START}, \code{IP\_\allowbreak{}EVENT\_\allowbreak{}STA\_\allowbreak{}GOT\_\allowbreak{}IP}, \code{WIFI\_\allowbreak{}EVENT\_\allowbreak{}STA\_\allowbreak{}DISCONNECTED}) ; on y répond dans un gestionnaire, et on reconnecte sur déconnexion. L'ESP32 ne voit que le \textbf{2,4 GHz}.
+\item \textbf{NVS} : petite mémoire clé-valeur dans la flash (partition \code{nvs}). Le Wi-Fi en a besoin : \code{nvs\_\allowbreak{}flash\_\allowbreak{}init()} en tout premier dans \code{app\_\allowbreak{}main}.
+\item \textbf{MQTT} : protocole de \textbf{publication / abonnement}. Les appareils ne se parlent jamais directement : ils publient des messages sur des \textbf{sujets} (topics) auprès d'un \textbf{broker} (Mosquitto), qui les redistribue aux abonnés. Le joker \code{+} remplace un niveau de sujet, \code{\#} tous les niveaux suivants.
+\item \textbf{QoS} : 0 = envoyé une fois sans accusé (mesures périodiques : une perte n'est pas grave) ; 1 = répété jusqu'à accusé de réception (alarmes, changements d'état).
+\item \textbf{Message retenu (retain)} : le broker garde le dernier message d'un sujet et le donne à tout nouvel abonné. Utile pour l'état de la machine : Grafana ou Node-RED connaissent l'état dès leur connexion.
+\item \textbf{Testament (Last Will, LWT)} : message que le broker publie lui-même si l'ESP32 disparaît sans prévenir. On s'en sert pour \code{status =\allowbreak{} offline}.
+\item \textbf{JSON} : format texte des messages, lisible par Node-RED sans conversion. Construit avec \textbf{cJSON}.
+\item \textbf{SNTP} : met l'horloge de l'ESP32 à l'heure par Internet, pour horodater les mesures.
+\item \textbf{Séries temporelles} : InfluxDB range chaque point sous un \textbf{measurement} (table), des \textbf{tags} (indexés : identifiant de l'appareil) et des \textbf{fields} (valeurs : vitesse, courant…). Grafana l'interroge en langage \textbf{Flux}.
+\end{itemize}
+
+\Needspace{6\baselineskip}\subsection*{Organisation des sujets MQTT}
+\addcontentsline{toc}{subsection}{\texorpdfstring{Organisation des sujets MQTT}{Organisation des sujets MQTT}}
+
+\begin{tablo}{|>{\raggedright\arraybackslash\hsize=1.452\hsize\linewidth=\hsize}X|>{\raggedright\arraybackslash\hsize=1.011\hsize\linewidth=\hsize}X|>{\raggedright\arraybackslash\hsize=0.530\hsize\linewidth=\hsize}X|>{\raggedright\arraybackslash\hsize=0.530\hsize\linewidth=\hsize}X|>{\raggedright\arraybackslash\hsize=1.477\hsize\linewidth=\hsize}X|}
+\hline
+\textbf{Sujet} & \textbf{Sens} & \textbf{QoS} & \textbf{Retain} & \textbf{Contenu} \\ \hline
+\endfirsthead
+\hline
+\textbf{Sujet} & \textbf{Sens} & \textbf{QoS} & \textbf{Retain} & \textbf{Contenu} \\ \hline
+\endhead
+\code{usine/\allowbreak{}conv01/\allowbreak{}telemetry} & ESP32 → PC & 0 & non & mesures, 1 par seconde \\ \hline
+\code{usine/\allowbreak{}conv01/\allowbreak{}state} & ESP32 → PC & 1 & oui & état de la machine et raison \\ \hline
+\code{usine/\allowbreak{}conv01/\allowbreak{}alarm} & ESP32 → PC & 1 & non & événement d'alarme \\ \hline
+\code{usine/\allowbreak{}conv01/\allowbreak{}status} & broker (LWT) / ESP32 & 1 & oui & \code{online} ou \code{offline} \\ \hline
+\code{usine/\allowbreak{}conv01/\allowbreak{}cmd} & PC → ESP32 & 1 & non & commande \\ \hline
+\end{tablo}
+
+Pourquoi cette forme : \code{usine/\allowbreak{}<appareil>/\allowbreak{}<type>} permet à un second convoyeur d'arriver sans rien changer côté PC (abonnement à \code{usine/\allowbreak{}+/\allowbreak{}telemetry}), et permet au lot 4 d'écrire des règles d'accès par appareil.
+
+Exemple de message de mesure :
+
+\begin{codebox}
+\begin{Verbatim}
+{"ts":1765450000123,"speed_rpm":182.4,"setpoint_rpm":180,"current_ma":412,"bus_v":11.92,"temp_c":27.5,"vib_rms_g":0.041,"state":"NORMAL"}
+\end{Verbatim}
+\end{codebox}
+
+\Needspace{6\baselineskip}\subsection*{Bibliothèques}
+\addcontentsline{toc}{subsection}{\texorpdfstring{Bibliothèques}{Bibliothèques}}
+
+\begin{tablo}{|>{\raggedright\arraybackslash\hsize=0.532\hsize\linewidth=\hsize}X|>{\raggedright\arraybackslash\hsize=1.622\hsize\linewidth=\hsize}X|>{\raggedright\arraybackslash\hsize=0.846\hsize\linewidth=\hsize}X|}
+\hline
+\textbf{Besoin} & \textbf{Solution} & \textbf{Installation} \\ \hline
+\endfirsthead
+\hline
+\textbf{Besoin} & \textbf{Solution} & \textbf{Installation} \\ \hline
+\endhead
+Wi-Fi, NVS, SNTP & \code{esp\_\allowbreak{}wifi.\allowbreak{}h}, \code{nvs\_\allowbreak{}flash.\allowbreak{}h}, \code{esp\_\allowbreak{}netif\_\allowbreak{}sntp.\allowbreak{}h} & inclus ; ajouter \code{REQUIRES esp\_\allowbreak{}wifi nvs\_\allowbreak{}flash esp\_\allowbreak{}netif} \\ \hline
+Client MQTT & \code{espressif/\allowbreak{}mqtt} & \code{idf.\allowbreak{}py add-\allowbreak{}dependency "espressif/\allowbreak{}mqtt\^{}1.\allowbreak{}0.\allowbreak{}0"} \\ \hline
+JSON & \code{espressif/\allowbreak{}cjson} & \code{idf.\allowbreak{}py add-\allowbreak{}dependency "espressif/\allowbreak{}cjson\^{}1.\allowbreak{}7.\allowbreak{}19"} \\ \hline
+Base de données côté Node-RED & \code{node-\allowbreak{}red-\allowbreak{}contrib-\allowbreak{}influxdb} & palette Node-RED \\ \hline
+Documentation & \href{https://docs.espressif.com/projects/esp-idf/en/latest/esp32s3/api-guides/wifi.html}{docs.espressif.com} (Wi-Fi), \href{https://mqtt.org}{mqtt.org}, \href{https://docs.influxdata.com/influxdb/v2/}{docs.influxdata.com}, \href{https://grafana.com/docs/grafana/latest/}{grafana.com/docs} & — \\ \hline
+\end{tablo}
+
+Après les deux \code{add-\allowbreak{}dependency}, lancer \code{idf.\allowbreak{}py reconfigure}.
+
+\Needspace{6\baselineskip}\subsection*{Sous-étapes}
+\addcontentsline{toc}{subsection}{\texorpdfstring{Sous-étapes}{Sous-étapes}}
+
+\textbf{3.1 — Secrets hors du dépôt.} Créer \code{main/\allowbreak{}secrets.\allowbreak{}h} (déjà ignoré par Git) et un modèle \code{main/\allowbreak{}secrets.\allowbreak{}h.\allowbreak{}example} qui, lui, est versionné :
+
+\begin{codebox}
+\begin{Verbatim}
+#define WIFI_SSID     "NomDuReseau"
+#define WIFI_PASS     "MotDePasse"
+#define MQTT_URI      "mqtt://192.168.1.50:1883"   // IP du PC notée à l'installation
+#define DEVICE_ID     "conv01"
+\end{Verbatim}
+\end{codebox}
+
+Pourquoi pas \code{menuconfig} : les valeurs iraient dans \code{sdkconfig}, qui est versionné. Celui qui clone le projet copie \code{secrets.\allowbreak{}h.\allowbreak{}example} en \code{secrets.\allowbreak{}h} et le remplit.
+
+\textbf{3.2 — Mosquitto en mode développement.} Créer \code{pc/\allowbreak{}mosquitto/\allowbreak{}mosquitto-\allowbreak{}dev.\allowbreak{}conf} :
+
+\begin{codebox}
+\begin{Verbatim}
+listener 1883 0.0.0.0
+allow_anonymous true
+\end{Verbatim}
+\end{codebox}
+
+Mosquitto 2 n'écoute que sur la machine locale si on ne déclare pas de \code{listener} : sans cette ligne, l'ESP32 est refusé. Lancer avec \code{mosquitto.\allowbreak{}exe -\allowbreak{}v -\allowbreak{}c pc\textbackslash{}\allowbreak{}mosquitto\textbackslash{}\allowbreak{}mosquitto-\allowbreak{}dev.\allowbreak{}conf}. Autoriser le port dans le pare-feu Windows (PowerShell administrateur) :
+
+\begin{codebox}
+\begin{Verbatim}
+New-NetFirewallRule -DisplayName "MQTT dev" -Direction Inbound -Protocol TCP -LocalPort 1883 -Action Allow -Profile Private
+\end{Verbatim}
+\end{codebox}
+
+\textbf{3.3 — Wi-Fi dans \code{net\_\allowbreak{}task}.} Initialiser NVS, \code{esp\_\allowbreak{}netif}, la boucle d'événements et le Wi-Fi en mode station. Un \textbf{groupe d'événements} FreeRTOS (\code{x\allowbreak{}Event\allowbreak{}Group\allowbreak{}Create}) porte un bit \code{WIFI\_\allowbreak{}OK} : la tâche attend ce bit avant de lancer MQTT. Sur \code{WIFI\_\allowbreak{}EVENT\_\allowbreak{}STA\_\allowbreak{}DISCONNECTED}, effacer le bit et rappeler \code{esp\_\allowbreak{}wifi\_\allowbreak{}connect()}.
+
+\textbf{3.4 — Heure.} Démarrer SNTP (\code{esp\_\allowbreak{}netif\_\allowbreak{}sntp\_\allowbreak{}init} avec \code{pool.\allowbreak{}ntp.\allowbreak{}org}), attendre au plus 10 s, régler le fuseau \code{setenv("TZ",\allowbreak{} "CET-\allowbreak{}1CEST,\allowbreak{}M3.\allowbreak{}5.\allowbreak{}0,\allowbreak{}M10.\allowbreak{}5.\allowbreak{}0/\allowbreak{}3",\allowbreak{} 1)}.
+
+\textbf{3.5 — MQTT.} Configurer \code{esp\_\allowbreak{}mqtt\_\allowbreak{}client\_\allowbreak{}config\_\allowbreak{}t} avec l'URI, l'identifiant client \code{DEVICE\_\allowbreak{}ID}, un keepalive de 10 s, et le testament \code{usine/\allowbreak{}conv01/\allowbreak{}status} = \code{offline} (QoS 1, retenu). Sur l'événement \code{MQTT\_\allowbreak{}EVENT\_\allowbreak{}CONNECTED} : publier \code{online}, l'état courant, et s'abonner à \code{usine/\allowbreak{}conv01/\allowbreak{}cmd}.
+
+\textbf{3.6 — Publication.} Boucle de \code{net\_\allowbreak{}task} : toutes les secondes, \code{x\allowbreak{}Queue\allowbreak{}Peek} sur la boîte aux lettres, construction du JSON avec cJSON, \code{esp\_\allowbreak{}mqtt\_\allowbreak{}client\_\allowbreak{}publish} en QoS 0. Les changements d'état sont signalés par \code{app\_\allowbreak{}state.\allowbreak{}c} via une file : publication en QoS 1 retenue. Libérer chaque chaîne JSON (\code{c\allowbreak{}JSON\_\allowbreak{}Delete}, \code{free}) pour éviter une fuite mémoire.
+
+\textbf{3.7 — Commandes.} Dans \code{MQTT\_\allowbreak{}EVENT\_\allowbreak{}DATA}, analyser le JSON reçu et n'accepter que trois formes :
+
+\begin{codebox}
+\begin{Verbatim}
+{"cmd":"start"}   {"cmd":"stop"}   {"cmd":"setpoint","value":150}
+\end{Verbatim}
+\end{codebox}
+
+Tout le reste est rejeté et journalisé. Une consigne hors de 0–100 \% de la vitesse maximale est rejetée. La commande est déposée dans une file vers \code{control\_\allowbreak{}task} ; \textbf{\code{net\_\allowbreak{}task} ne touche jamais au moteur ni au relais}, et \code{start} est refusé en ALARME. Au lot 3 ces commandes ne sont pas authentifiées : c'est la faille que le lot 4 ferme (HMAC).
+
+\textbf{3.8 — Node-RED.} Flux : nœud \emph{mqtt in} (serveur \code{localhost:\allowbreak{}1883}, sujet \code{usine/\allowbreak{}+/\allowbreak{}telemetry}, sortie « parsed JSON object ») → nœud \emph{function} → nœud \emph{influxdb out} (version 2.0, URL \code{http:\allowbreak{}/\allowbreak{}/\allowbreak{}localhost:\allowbreak{}8086}, organisation \code{usine}, bucket \code{mesures}, jeton). Code du nœud \emph{function} :
+
+\begin{codebox}
+\begin{Verbatim}
+const dev = msg.topic.split('/')[1];
+const p = msg.payload;
+msg.payload = [
+  { speed_rpm: p.speed_rpm, setpoint_rpm: p.setpoint_rpm, current_ma: p.current_ma,
+    bus_v: p.bus_v, temp_c: p.temp_c, vib_rms_g: p.vib_rms_g, state: p.state },
+  { device: dev }
+];
+msg.measurement = 'telemetry';
+return msg;
+\end{Verbatim}
+\end{codebox}
+
+Faire de même pour \code{usine/\allowbreak{}+/\allowbreak{}state} et \code{usine/\allowbreak{}+/\allowbreak{}alarm} (measurement \code{events}). Exporter le flux (\emph{Menu → Export → JSON}) dans \code{pc/\allowbreak{}nodered/\allowbreak{}flows.\allowbreak{}json} pour qu'il soit dans Git.
+
+\textbf{3.9 — Grafana.} \emph{Connections → Data sources → InfluxDB}, langage \textbf{Flux}, URL \code{http:\allowbreak{}/\allowbreak{}/\allowbreak{}localhost:\allowbreak{}8086}, organisation, jeton, bucket par défaut \code{mesures}. Créer un tableau de bord avec : vitesse et consigne superposées, courant, température, vibration RMS, et un panneau \emph{Stat} pour l'état (couleur par valeur : vert NORMAL, orange DÉGRADÉ, rouge ALARME). Requête type :
+
+\begin{codebox}
+\begin{Verbatim}
+from(bucket: "mesures")
+  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)
+  |> filter(fn: (r) => r._measurement == "telemetry" and r.device == "conv01")
+  |> filter(fn: (r) => r._field == "speed_rpm" or r._field == "setpoint_rpm")
+  |> aggregateWindow(every: v.windowPeriod, fn: mean)
+\end{Verbatim}
+\end{codebox}
+
+Régler l'actualisation à 5 s. Exporter le tableau de bord (\emph{Share → Export → JSON}) dans \code{pc/\allowbreak{}grafana/\allowbreak{}dashboard.\allowbreak{}json}.
+
+\Needspace{6\baselineskip}\subsection*{Tests de validation du lot 3}
+\addcontentsline{toc}{subsection}{\texorpdfstring{Tests de validation du lot 3}{Tests de validation du lot 3}}
+
+\begin{tablo}{|>{\raggedright\arraybackslash\hsize=0.512\hsize\linewidth=\hsize}X|>{\raggedright\arraybackslash\hsize=0.583\hsize\linewidth=\hsize}X|>{\raggedright\arraybackslash\hsize=1.323\hsize\linewidth=\hsize}X|>{\raggedright\arraybackslash\hsize=1.582\hsize\linewidth=\hsize}X|}
+\hline
+\textbf{\#} & \textbf{Test} & \textbf{Méthode} & \textbf{Attendu} \\ \hline
+\endfirsthead
+\hline
+\textbf{\#} & \textbf{Test} & \textbf{Méthode} & \textbf{Attendu} \\ \hline
+\endhead
+T3.1 & Connexion Wi-Fi & Moniteur série & Adresse IP reçue en < 10 s \\ \hline
+T3.2 & Reconnexion Wi-Fi & Éteindre la box 30 s puis la rallumer & Reconnexion automatique ; le convoyeur ne s'est jamais arrêté \\ \hline
+T3.3 & Heure & Journal après SNTP & Date et heure locales correctes à la seconde près \\ \hline
+T3.4 & Publication & MQTT Explorer abonné à \code{usine/\allowbreak{}\#} & 1 message \code{telemetry} par seconde, JSON valide \\ \hline
+T3.5 & État retenu & Fermer puis rouvrir MQTT Explorer & \code{state} affiché immédiatement \\ \hline
+T3.6 & Testament & Débrancher l'ESP32 & \code{status} passe à \code{offline} en < 15 s (1,5 × keepalive) \\ \hline
+T3.7 & Commande valide & Publier \code{\{"cmd":\allowbreak{}"setpoint",\allowbreak{}"value":\allowbreak{}150\}} & La consigne change, visible dans Grafana \\ \hline
+T3.8 & Commande invalide & Publier \code{\{"cmd":\allowbreak{}"setpoint",\allowbreak{}"value":\allowbreak{}9999\}}, puis \code{bonjour} & Rejet journalisé, aucun effet, pas de plantage \\ \hline
+T3.9 & Sécurité prioritaire & Publier \code{start} pendant une ALARME & Refusé \\ \hline
+T3.10 & Stockage & Data Explorer d'InfluxDB, 10 min de marche & \textbackslash{}\textasciitilde{}600 points sans trou \\ \hline
+T3.11 & Tableau de bord & Freiner la bande à la main & La chute de vitesse apparaît dans Grafana en < 10 s \\ \hline
+T3.12 & Broker coupé & Arrêter Mosquitto 1 min & L'ESP32 continue de réguler, se reconnecte seul ensuite \\ \hline
+T3.13 & Mémoire & Afficher \code{esp\_\allowbreak{}get\_\allowbreak{}free\_\allowbreak{}heap\_\allowbreak{}size()} toutes les minutes pendant 1 h & Valeur stable (pas de baisse continue = pas de fuite) \\ \hline
+\end{tablo}
+
+\Needspace{6\baselineskip}\subsection*{Pièges connus}
+\addcontentsline{toc}{subsection}{\texorpdfstring{Pièges connus}{Pièges connus}}
+
+\begin{itemize}
+\item \textbf{Profil réseau public} : si Windows classe le Wi-Fi en « public », la règle de pare-feu \code{Private} ne s'applique pas. \emph{Paramètres → Réseau → Wi-Fi → Profil privé}.
+\item \textbf{IP du PC qui change} : réserver l'adresse dans la box, sinon l'ESP32 cherche le broker au mauvais endroit.
+\item \textbf{Box en 5 GHz seulement} : activer la bande 2,4 GHz ou passer par le partage de connexion du téléphone.
+\item \textbf{Pile de \code{net\_\allowbreak{}task}} : le JSON et TLS (lot 4) consomment de la pile ; 8 192 octets prévus, vérifier avec \code{ux\allowbreak{}Task\allowbreak{}Get\allowbreak{}Stack\allowbreak{}High\allowbreak{}Water\allowbreak{}Mark}.
+\item \textbf{Mesures à 50 Hz} : ne pas les envoyer telles quelles sur MQTT au lot 3 ; 1 Hz suffit au tableau de bord. La collecte rapide pour l'IA a son propre mode au lot 5.
+\end{itemize}
+
+\textbf{Fin du lot} : capture d'écran du tableau de bord dans \code{docs/\allowbreak{}}, \code{flows.\allowbreak{}json} et \code{dashboard.\allowbreak{}json} versionnés, commit \code{lot3:\allowbreak{} chaîne de données validée}.
+
+\clearpage
+\section[\texorpdfstring{Lot 4 — Sécurité : PKI, mTLS, ACL, HMAC et attaques A1–A3 (J7–J8, 13–14 décembre)}{Lot 4 — Sécurité : PKI, mTLS, ACL, HMAC et attaques A1–A3 (J7–J8, 13–14 décembre)}]{Lot 4 — Sécurité : PKI, mTLS, ACL, HMAC et attaques A1–A3 (J7–J8, 13–14 décembre)}
+
+\textbf{Objectif.} Seuls les appareils munis d'un certificat signé par notre autorité peuvent parler au broker ; chacun n'accède qu'à ses sujets ; les commandes sont signées et ne peuvent pas être rejouées. On le \textbf{prouve} en lançant trois attaques qui échouent.
+
+\textbf{Pourquoi à ce moment.} La chaîne en clair du lot 3 fonctionne : si quelque chose casse maintenant, c'est forcément la sécurité. Et l'IDS du lot 6 a besoin d'un système déjà durci pour distinguer une attaque d'une simple erreur de configuration.
+
+\Needspace{6\baselineskip}\subsection*{Notions à comprendre}
+\addcontentsline{toc}{subsection}{\texorpdfstring{Notions à comprendre}{Notions à comprendre}}
+
+\begin{itemize}
+\item \textbf{Certificat X.509} : carte d'identité numérique. Il contient un nom (CN), une clé publique, une durée de validité, et la \textbf{signature} de celui qui l'a émis. La \textbf{clé privée} correspondante ne quitte jamais son propriétaire.
+\item \textbf{Autorité de certification (CA)} : notre propre « préfecture ». Sa clé \code{ca.\allowbreak{}key} signe tous les certificats ; son certificat \code{ca.\allowbreak{}crt} est donné à tout le monde pour vérifier les signatures. Si \code{ca.\allowbreak{}key} fuit, tout le système est compromis : c'est le fichier le plus sensible du projet.
+\item \textbf{TLS} : chiffre la connexion et authentifie le serveur. \textbf{mTLS} (TLS mutuel) : le client présente aussi un certificat, et le broker refuse ceux qu'il ne reconnaît pas. Plus besoin de mot de passe.
+\item \textbf{SAN (Subject Alternative Name)} : champ du certificat serveur qui liste les noms et adresses IP valides. L'ESP32 refuse un serveur dont l'IP n'y figure pas.
+\item \textbf{Courbe elliptique P-256} : type de clé choisi plutôt que RSA, car la poignée de main TLS est plusieurs fois plus rapide sur l'ESP32 avec des clés plus courtes, à sécurité équivalente.
+\item \textbf{ACL} : liste de contrôle d'accès du broker. On s'appuie sur le CN du certificat comme nom d'utilisateur (\code{use\_\allowbreak{}identity\_\allowbreak{}as\_\allowbreak{}username}).
+\item \textbf{HMAC-SHA256} : empreinte d'un message calculée avec une clé secrète partagée. Sans la clé, impossible de produire une empreinte valide ; une seule lettre changée invalide l'empreinte.
+\item \textbf{Rejeu (replay)} : renvoyer un message valide enregistré plus tôt. Parade : un horodatage (refus si plus de 30 s d'écart) et un compteur (nonce) qui doit toujours augmenter.
+\item \textbf{Pourquoi HMAC en plus de mTLS ?} mTLS protège chaque connexion jusqu'au broker, pas le message de bout en bout. Un autre client autorisé et compromis (Node-RED, par exemple) pourrait publier une commande. Le HMAC prouve que la commande vient de quelqu'un qui détient la clé de commande.
+\item \textbf{STRIDE} : grille d'analyse des menaces de Microsoft (usurpation d'identité, falsification, répudiation, fuite d'information, déni de service, élévation de privilèges). On l'utilise pour relier chaque mesure de sécurité à une menace.
+\end{itemize}
+
+\Needspace{6\baselineskip}\subsection*{Outils et bibliothèques}
+\addcontentsline{toc}{subsection}{\texorpdfstring{Outils et bibliothèques}{Outils et bibliothèques}}
+
+\begin{tablo}{|>{\raggedright\arraybackslash\hsize=0.541\hsize\linewidth=\hsize}X|>{\raggedright\arraybackslash\hsize=1.063\hsize\linewidth=\hsize}X|>{\raggedright\arraybackslash\hsize=1.396\hsize\linewidth=\hsize}X|}
+\hline
+\textbf{Besoin} & \textbf{Solution} & \textbf{Source} \\ \hline
+\endfirsthead
+\hline
+\textbf{Besoin} & \textbf{Solution} & \textbf{Source} \\ \hline
+\endhead
+Créer les clés et certificats & OpenSSL fourni avec Git : \code{D:\allowbreak{}\textbackslash{}\allowbreak{}Git\textbackslash{}\allowbreak{}usr\textbackslash{}\allowbreak{}bin\textbackslash{}\allowbreak{}openssl.\allowbreak{}exe} & \href{https://www.openssl.org/docs/}{openssl.org/docs} \\ \hline
+TLS côté ESP32 & ESP-TLS + Mbed TLS 4 (inclus), utilisés par \code{espressif/\allowbreak{}mqtt} & \href{https://docs.espressif.com/projects/esp-idf/en/latest/esp32s3/api-reference/protocols/esp_tls.html}{docs.espressif.com, ESP-TLS} \\ \hline
+HMAC côté ESP32 & API PSA de Mbed TLS (\code{psa/\allowbreak{}crypto.\allowbreak{}h}, \code{psa\_\allowbreak{}mac\_\allowbreak{}verify}) & \href{https://mbed-tls.readthedocs.io}{mbed-tls.readthedocs.io} \\ \hline
+HMAC côté PC & module \code{hmac} de Python, module \code{crypto} de Node.js & inclus \\ \hline
+Broker TLS & Mosquitto, page de manuel \code{mosquitto.\allowbreak{}conf} & \href{https://mosquitto.org/man/mosquitto-conf-5.html}{mosquitto.org/man/mosquitto-conf-5.html} \\ \hline
+Observation du trafic & Wireshark & installé à l'environnement \\ \hline
+\end{tablo}
+
+\Needspace{6\baselineskip}\subsection*{Sous-étapes}
+\addcontentsline{toc}{subsection}{\texorpdfstring{Sous-étapes}{Sous-étapes}}
+
+\textbf{4.1 — Créer la PKI.} Dans \code{pc/\allowbreak{}pki/\allowbreak{}} (les \code{*.\allowbreak{}key} sont déjà exclus de Git ; seuls les \code{.\allowbreak{}crt} publics sont versionnés). Remplacer \code{192.\allowbreak{}168.\allowbreak{}1.\allowbreak{}50} par l'IP du PC.
+
+\begin{codebox}
+\begin{Verbatim}
+$o = "D:\Git\usr\bin\openssl.exe"
+cd pc\pki
+# 1. Autorité de certification (10 ans)
+& $o ecparam -name prime256v1 -genkey -noout -out ca.key
+& $o req -x509 -new -key ca.key -sha256 -days 3650 -subj "/CN=Usine-CA" -out ca.crt
+# 2. Serveur Mosquitto, avec l'IP du PC dans le SAN
+& $o ecparam -name prime256v1 -genkey -noout -out server.key
+& $o req -new -key server.key -subj "/CN=broker" -out server.csr
+Set-Content san.ext "subjectAltName=IP:192.168.1.50,DNS:localhost,IP:127.0.0.1"
+& $o x509 -req -in server.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 825 -sha256 -extfile san.ext -out server.crt
+# 3. Un certificat par client : conv01, nodered, ids
+foreach ($c in "conv01","nodered","ids") {
+  & $o ecparam -name prime256v1 -genkey -noout -out "$c.key"
+  & $o req -new -key "$c.key" -subj "/CN=$c" -out "$c.csr"
+  & $o x509 -req -in "$c.csr" -CA ca.crt -CAkey ca.key -CAcreateserial -days 825 -sha256 -out "$c.crt"
+}
+\end{Verbatim}
+\end{codebox}
+
+Vérifier un certificat : \code{\& \$o x509 -\allowbreak{}in server.\allowbreak{}crt -\allowbreak{}noout -\allowbreak{}text} (chercher le SAN et les dates). \textbf{Sauvegarder \code{ca.\allowbreak{}key} hors du dépôt} (clé USB) : sans elle, impossible d'émettre un nouveau certificat.
+
+\textbf{4.2 — Mosquitto en mTLS.} Fichier \code{pc/\allowbreak{}mosquitto/\allowbreak{}mosquitto.\allowbreak{}conf} :
+
+\begin{codebox}
+\begin{Verbatim}
+per_listener_settings false
+allow_anonymous false
+acl_file D:/GCSE/.../Projet/pc/mosquitto/acl
+
+listener 8883 0.0.0.0
+cafile   D:/GCSE/.../Projet/pc/pki/ca.crt
+certfile D:/GCSE/.../Projet/pc/pki/server.crt
+keyfile  D:/GCSE/.../Projet/pc/pki/server.key
+require_certificate true
+use_identity_as_username true
+tls_version tlsv1.2
+\end{Verbatim}
+\end{codebox}
+
+(Écrire les chemins complets avec des \code{/\allowbreak{}}.) Le port 1883 n'est plus déclaré : il est fermé. Supprimer aussi la règle de pare-feu « MQTT dev » et en créer une pour 8883.
+
+\textbf{4.3 — ACL.} Fichier \code{pc/\allowbreak{}mosquitto/\allowbreak{}acl} : \code{\%u} est remplacé par le CN du client, donc un appareil ne peut écrire que sous son propre nom.
+
+\begin{codebox}
+\begin{Verbatim}
+# Appareils : écrivent leurs mesures, lisent leurs commandes
+pattern write usine/%u/telemetry
+pattern write usine/%u/state
+pattern write usine/%u/alarm
+pattern write usine/%u/status
+pattern read  usine/%u/cmd
+
+user nodered
+topic read  usine/#
+topic write usine/+/cmd
+
+user ids
+topic read usine/#
+topic write ids/alert
+\end{Verbatim}
+\end{codebox}
+
+\textbf{4.4 — ESP32 en mTLS.} Copier \code{ca.\allowbreak{}crt}, \code{conv01.\allowbreak{}crt} et \code{conv01.\allowbreak{}key} dans \code{main/\allowbreak{}certs/\allowbreak{}} et les intégrer au programme (\code{EMBED\_\allowbreak{}TXTFILES certs/\allowbreak{}ca.\allowbreak{}crt certs/\allowbreak{}conv01.\allowbreak{}crt certs/\allowbreak{}conv01.\allowbreak{}key} dans \code{main/\allowbreak{}CMake\allowbreak{}Lists.\allowbreak{}txt}). \code{conv01.\allowbreak{}key} reste exclu de Git par la règle \code{*.\allowbreak{}key}. Dans la configuration MQTT :
+
+\begin{codebox}
+\begin{Verbatim}
+extern const char ca_crt_start[]     asm("_binary_ca_crt_start");
+extern const char dev_crt_start[]    asm("_binary_conv01_crt_start");
+extern const char dev_key_start[]    asm("_binary_conv01_key_start");
+
+esp_mqtt_client_config_t cfg = {
+    .broker.address.uri = "mqtts://192.168.1.50:8883",
+    .broker.verification.certificate = ca_crt_start,
+    .credentials.client_id = DEVICE_ID,
+    .credentials.authentication.certificate = dev_crt_start,
+    .credentials.authentication.key = dev_key_start,
+};
+\end{Verbatim}
+\end{codebox}
+
+SNTP doit avoir réglé l'heure \textbf{avant} la connexion : un ESP32 qui croit être en 1970 juge tous les certificats « pas encore valides ».
+
+\textbf{4.5 — Node-RED en mTLS.} Dans le nœud de serveur MQTT : port 8883, cocher \emph{Use TLS}, créer une configuration TLS avec \code{nodered.\allowbreak{}crt}, \code{nodered.\allowbreak{}key} et \code{ca.\allowbreak{}crt}, et cocher \emph{Verify server certificate}.
+
+\textbf{4.6 — Commandes signées (composant \code{secure\_\allowbreak{}cmd}).} Format :
+
+\begin{codebox}
+\begin{Verbatim}
+{"cmd":"setpoint","value":150,"ts":1765450000,"nonce":42,"mac":"9f1c…"}
+\end{Verbatim}
+\end{codebox}
+
+\code{mac} = HMAC-SHA256, en hexadécimal, de la chaîne \code{cmd|\allowbreak{}value|\allowbreak{}ts|\allowbreak{}nonce} (ici \code{setpoint|\allowbreak{}150|\allowbreak{}1765450000|\allowbreak{}42}), avec une clé de 32 octets aléatoires générée une fois (\code{\& \$o rand -\allowbreak{}hex 32}) et placée dans \code{secrets.\allowbreak{}h} et dans une variable d'environnement de Node-RED, jamais dans Git. L'ESP32 vérifie dans l'ordre : MAC valide (\code{psa\_\allowbreak{}mac\_\allowbreak{}verify}, qui compare en temps constant), \code{|\allowbreak{}ts − maintenant|\allowbreak{} < 30 s}, \code{nonce} > dernier nonce accepté (gardé en NVS pour survivre à un redémarrage). Un seul échec : rejet et message sur \code{usine/\allowbreak{}conv01/\allowbreak{}alarm}. Côté Node-RED, calculer le MAC dans un nœud \emph{function} (onglet \emph{Setup} → module \code{crypto}) :
+
+\begin{codebox}
+\begin{Verbatim}
+const c = { cmd: msg.payload.cmd, value: msg.payload.value ?? 0,
+            ts: Math.floor(Date.now() / 1000), nonce: flow.get('nonce') + 1 || 1 };
+flow.set('nonce', c.nonce);
+const s = `${c.cmd}|${c.value}|${c.ts}|${c.nonce}`;
+c.mac = crypto.createHmac('sha256', Buffer.from(env.get('CMD_KEY'), 'hex')).update(s).digest('hex');
+msg.payload = c;
+return msg;
+\end{Verbatim}
+\end{codebox}
+
+\textbf{4.7 — Attaques de démonstration.} Scripts dans \code{pc/\allowbreak{}attacks/\allowbreak{}}, à lancer sur le réseau du projet uniquement. Numérotation de la fiche : vérifier que les intitulés A1 à A3 correspondent exactement à ceux de l'annexe.
+
+\begin{itemize}
+\item \textbf{A1 — Écoute passive.} Wireshark sur la carte Wi-Fi du PC, filtre \code{tcp.\allowbreak{}port =\allowbreak{}=\allowbreak{} 8883}. Avant (lot 3, port 1883) : le JSON est lisible en clair. Après : seul \code{TLS Application Data} apparaît. Faire les deux captures pour le rapport.
+\item \textbf{A2 — Client usurpateur.} \code{a2\_\allowbreak{}rogue.\allowbreak{}py} avec paho-mqtt tente : (a) une connexion sans certificat ; (b) avec un certificat signé par une autre CA, créée exprès ; (c) avec le certificat \code{ids} légitime, une publication sur \code{usine/\allowbreak{}conv01/\allowbreak{}cmd}.
+\item \textbf{A3 — Injection et rejeu.} \code{a3\_\allowbreak{}replay.\allowbreak{}py} publie (a) une commande sans \code{mac}, (b) une commande dont la valeur a été modifiée après signature, (c) une commande valide capturée plus tôt, renvoyée telle quelle. Il utilise le certificat \code{nodered} pour simuler un client autorisé mais compromis : seul le HMAC peut alors bloquer l'attaque.
+\end{itemize}
+
+\textbf{4.8 — Tableau STRIDE.} À reporter dans le rapport et à compléter aux lots 6 et 7 :
+
+\begin{tablo}{|>{\raggedright\arraybackslash\hsize=0.867\hsize\linewidth=\hsize}X|>{\raggedright\arraybackslash\hsize=1.330\hsize\linewidth=\hsize}X|>{\raggedright\arraybackslash\hsize=1.264\hsize\linewidth=\hsize}X|>{\raggedright\arraybackslash\hsize=0.539\hsize\linewidth=\hsize}X|}
+\hline
+\textbf{Menace} & \textbf{Exemple dans le projet} & \textbf{Parade} & \textbf{Preuve} \\ \hline
+\endfirsthead
+\hline
+\textbf{Menace} & \textbf{Exemple dans le projet} & \textbf{Parade} & \textbf{Preuve} \\ \hline
+\endhead
+Usurpation (S) & faux capteur ou faux PC & mTLS, CA privée & A2 a, b \\ \hline
+Falsification (T) & consigne modifiée en route & TLS, HMAC & A3 b \\ \hline
+Répudiation (R) & « je n'ai pas envoyé cet arrêt » & journal des commandes dans InfluxDB (\code{events}), CN du certificat & requête Influx \\ \hline
+Fuite d'information (I) & écoute du Wi-Fi & TLS 1.2 & A1 \\ \hline
+Déni de service (D) & inondation de messages & limites Mosquitto, IDS (lot 6), sécurité locale de la machine & lot 6 \\ \hline
+Élévation de privilèges (E) & appareil qui publie pour un autre & ACL \code{\%u} & A2 c \\ \hline
+Risque résiduel & clé privée lisible dans la flash si on vole la carte & chiffrement de la flash (coupé faute de temps) & à citer dans le rapport \\ \hline
+\end{tablo}
+
+\Needspace{6\baselineskip}\subsection*{Tests de validation du lot 4}
+\addcontentsline{toc}{subsection}{\texorpdfstring{Tests de validation du lot 4}{Tests de validation du lot 4}}
+
+\begin{tablo}{|>{\raggedright\arraybackslash\hsize=0.516\hsize\linewidth=\hsize}X|>{\raggedright\arraybackslash\hsize=0.610\hsize\linewidth=\hsize}X|>{\raggedright\arraybackslash\hsize=1.399\hsize\linewidth=\hsize}X|>{\raggedright\arraybackslash\hsize=1.475\hsize\linewidth=\hsize}X|}
+\hline
+\textbf{\#} & \textbf{Test} & \textbf{Méthode} & \textbf{Attendu} \\ \hline
+\endfirsthead
+\hline
+\textbf{\#} & \textbf{Test} & \textbf{Méthode} & \textbf{Attendu} \\ \hline
+\endhead
+T4.1 & Certificat serveur & \code{openssl x509 -\allowbreak{}in server.\allowbreak{}crt -\allowbreak{}noout -\allowbreak{}text} & SAN avec l'IP du PC, signé par Usine-CA \\ \hline
+T4.2 & Port en clair fermé & \code{mosquitto\_\allowbreak{}pub -\allowbreak{}h 192.\allowbreak{}168.\allowbreak{}1.\allowbreak{}50 -\allowbreak{}p 1883 -\allowbreak{}t x -\allowbreak{}m y} & Connexion refusée \\ \hline
+T4.3 & ESP32 connecté & Moniteur série + journal Mosquitto & \code{MQTT\_\allowbreak{}EVENT\_\allowbreak{}CONNECTED}, Mosquitto affiche \code{conv01} \\ \hline
+T4.4 & Chaîne complète & Grafana & Les données arrivent comme au lot 3 \\ \hline
+T4.5 & Temps de connexion & Horodater le début et \code{MQTT\_\allowbreak{}EVENT\_\allowbreak{}CONNECTED} & < 3 s (noter la valeur) \\ \hline
+T4.6 & A1 & Captures Wireshark avant / après & Avant : JSON lisible ; après : rien de lisible \\ \hline
+T4.7 & A2 a & Sans certificat & Connexion refusée pendant la poignée de main \\ \hline
+T4.8 & A2 b & Certificat d'une autre CA & Refus (\code{certificate verify failed} dans Mosquitto) \\ \hline
+T4.9 & A2 c & \code{ids} publie sur \code{cmd} & Message ignoré par le broker, l'ESP32 ne reçoit rien \\ \hline
+T4.10 & Commande signée & Bouton Node-RED & Acceptée, consigne changée \\ \hline
+T4.11 & A3 a, b & Sans MAC ; valeur modifiée & Rejet + alarme publiée \\ \hline
+T4.12 & A3 c & Rejeu de la même commande & Rejet (nonce déjà utilisé) \\ \hline
+T4.13 & Nonce après redémarrage & Redémarrer l'ESP32, rejouer la dernière commande & Toujours rejetée \\ \hline
+T4.14 & Dépôt propre & \code{git log -\allowbreak{}-\allowbreak{}all -\allowbreak{}-\allowbreak{} "*.\allowbreak{}key"} et \code{git grep -\allowbreak{}I "PRIVATE KEY"} & Aucun résultat \\ \hline
+\end{tablo}
+
+\Needspace{6\baselineskip}\subsection*{Pièges connus}
+\addcontentsline{toc}{subsection}{\texorpdfstring{Pièges connus}{Pièges connus}}
+
+\begin{itemize}
+\item \textbf{Horloge} : c'est l'erreur n° 1 en TLS embarqué (voir 4.4).
+\item \textbf{IP absente du SAN} : \code{esp-\allowbreak{}tls:\allowbreak{} Failed to verify peer certificate} alors que tout semble juste. Refaire \code{server.\allowbreak{}crt} quand l'IP change.
+\item \textbf{Mémoire} : une session TLS consomme environ 40 Ko de RAM. Si la poignée de main échoue faute de mémoire, autoriser Mbed TLS à utiliser la PSRAM (\code{menuconfig} → \emph{Component config → mbedTLS → Memory allocation strategy → External SPIRAM}).
+\item \textbf{Chemins Windows dans \code{mosquitto.\allowbreak{}conf}} : utiliser \code{/\allowbreak{}}, et éviter les espaces.
+\item \textbf{Clé de CA écrasée} : relancer le bloc 1 de 4.1 invalide tous les certificats. Ne le faire qu'une fois.
+\end{itemize}
+
+\textbf{Fin du lot} : captures A1, journaux A2 et A3 dans \code{docs/\allowbreak{}attaques/\allowbreak{}}, tableau STRIDE à jour, commit \code{lot4:\allowbreak{} sécurité validée} (vérifier T4.14 \textbf{avant} le commit).
+
+\clearpage
+\section[\texorpdfstring{Lot 5 — Données, TinyML et indice de santé (J9–J11, 15–17 décembre)}{Lot 5 — Données, TinyML et indice de santé (J9–J11, 15–17 décembre)}]{Lot 5 — Données, TinyML et indice de santé (J9–J11, 15–17 décembre)}
+
+\textbf{Objectif.} Un petit réseau de neurones, exécuté \textbf{sur l'ESP32}, reconnaît l'état mécanique du convoyeur à partir des vibrations et du courant, et en déduit un indice de santé de 0 à 100 publié chaque seconde.
+
+\textbf{Pourquoi trois jours.} C'est le lot le plus incertain : la qualité du modèle dépend entièrement des données, et on ne la connaît qu'après l'entraînement. D'où un plan de repli fixé à l'avance (5.6).
+
+\Needspace{6\baselineskip}\subsection*{Notions à comprendre}
+\addcontentsline{toc}{subsection}{\texorpdfstring{Notions à comprendre}{Notions à comprendre}}
+
+\begin{itemize}
+\item \textbf{TinyML} : exécuter un modèle d'apprentissage automatique sur un microcontrôleur. Avantages : réponse sans réseau, données brutes qui ne quittent pas la machine, faible débit MQTT (on envoie un résultat, pas 500 mesures par seconde).
+\item \textbf{Fréquence d'échantillonnage} : 50 Hz suffisent pour la régulation, pas pour les vibrations. Un balourd sur un rouleau à 10 tours/s vibre à 10 Hz et ses harmoniques montent bien plus haut. Théorème de Nyquist : on ne voit que les fréquences inférieures à la moitié de la fréquence d'échantillonnage. On échantillonne donc l'accéléromètre à \textbf{500 Hz} (fréquences visibles jusqu'à 250 Hz).
+\item \textbf{FIFO du MPU6050} : la puce mesure seule à 500 Hz et range les mesures dans sa mémoire tampon interne (1 024 octets). \code{sensor\_\allowbreak{}task} vide ce tampon à chaque cycle de 20 ms (\textbackslash{}\textasciitilde{}10 mesures). On garde ainsi un seul propriétaire du bus I2C.
+\item \textbf{Fenêtre} : le modèle ne regarde pas une mesure mais un paquet d'1 seconde (500 échantillons × 3 axes), avec un recouvrement de 50 \% entre deux fenêtres.
+\item \textbf{Caractéristiques (features)} : grandeurs résumant une fenêtre : RMS par axe, crête, facteur de crête, énergie par bande de fréquences (FFT), courant moyen, écart de vitesse. Le réseau apprend sur ces grandeurs plutôt que sur les échantillons bruts : modèle bien plus petit, besoin de moins de données.
+\item \textbf{FFT} : décompose le signal en fréquences. Un balourd fait apparaître un pic à la fréquence de rotation, un desserrage une énergie large bande.
+\item \textbf{Quantification int8} : les poids du réseau passent de nombres à virgule de 32 bits à des entiers de 8 bits. Modèle 4 fois plus petit et plus rapide, avec une perte de précision en général inférieure à 1 point.
+\item \textbf{Matrice de confusion} : tableau « classe réelle × classe prédite ». Elle montre quelles pannes sont confondues entre elles, ce qu'un pourcentage global cache.
+\item \textbf{Jeu de test séparé} : données jamais vues à l'entraînement, enregistrées \textbf{un autre jour}. Sinon le score mesure la mémoire du modèle, pas sa capacité à généraliser.
+\end{itemize}
+
+\Needspace{6\baselineskip}\subsection*{Classes à reconnaître}
+\addcontentsline{toc}{subsection}{\texorpdfstring{Classes à reconnaître}{Classes à reconnaître}}
+
+Quatre classes, simulées de façon réversible sur le convoyeur :
+
+\begin{tablo}{|>{\raggedright\arraybackslash\hsize=0.513\hsize\linewidth=\hsize}X|>{\raggedright\arraybackslash\hsize=1.599\hsize\linewidth=\hsize}X|>{\raggedright\arraybackslash\hsize=0.887\hsize\linewidth=\hsize}X|}
+\hline
+\textbf{Classe} & \textbf{Comment la produire} & \textbf{Signature attendue} \\ \hline
+\endfirsthead
+\hline
+\textbf{Classe} & \textbf{Comment la produire} & \textbf{Signature attendue} \\ \hline
+\endhead
+\code{normal} & bande vide puis chargée normalement, aux 3 vitesses de travail & référence \\ \hline
+\code{surcharge} & patin de friction ou poids important sur la bande & courant élevé, écart de vitesse \\ \hline
+\code{balourd} & petite masse (vis + écrou, pièce) collée sur un côté d'un rouleau & pic de vibration à la fréquence de rotation \\ \hline
+\code{desserrage} & vis de fixation du moteur ou du support dévissée d'un demi-tour & vibration large bande, chocs \\ \hline
+\end{tablo}
+
+\Needspace{6\baselineskip}\subsection*{Outils et bibliothèques}
+\addcontentsline{toc}{subsection}{\texorpdfstring{Outils et bibliothèques}{Outils et bibliothèques}}
+
+\begin{tablo}{|>{\raggedright\arraybackslash\hsize=0.568\hsize\linewidth=\hsize}X|>{\raggedright\arraybackslash\hsize=1.106\hsize\linewidth=\hsize}X|>{\raggedright\arraybackslash\hsize=1.326\hsize\linewidth=\hsize}X|}
+\hline
+\textbf{Besoin} & \textbf{Solution} & \textbf{Source / installation} \\ \hline
+\endfirsthead
+\hline
+\textbf{Besoin} & \textbf{Solution} & \textbf{Source / installation} \\ \hline
+\endhead
+FFT sur l'ESP32 & \code{espressif/\allowbreak{}esp-\allowbreak{}dsp} (fonctions \code{dsps\_\allowbreak{}fft2r\_\allowbreak{}fc32}, fenêtres de Hann) & \code{idf.\allowbreak{}py add-\allowbreak{}dependency "espressif/\allowbreak{}esp-\allowbreak{}dsp"} ; \href{https://docs.espressif.com/projects/esp-dsp/en/latest/}{docs.espressif.com/projects/esp-dsp} \\ \hline
+Enregistrement des données & \code{pc/\allowbreak{}collect/\allowbreak{}collect.\allowbreak{}py} (pyserial) & voir 5.2 \\ \hline
+Entraînement, quantification, export & Edge Impulse Studio (compte gratuit) & \href{https://docs.edgeimpulse.com}{docs.edgeimpulse.com} \\ \hline
+Exécution du modèle & bibliothèque C++ exportée par Edge Impulse (contient TensorFlow Lite Micro) & export « C++ library », placé dans \code{components/\allowbreak{}health\_\allowbreak{}model} \\ \hline
+Plan de repli & scikit-learn, puis poids exportés en C & \code{pip install scikit-\allowbreak{}learn} (déjà fait) \\ \hline
+\end{tablo}
+
+\Needspace{6\baselineskip}\subsection*{Sous-étapes}
+\addcontentsline{toc}{subsection}{\texorpdfstring{Sous-étapes}{Sous-étapes}}
+
+\textbf{5.1 — Acquisition à 500 Hz et caractéristiques (J9 matin).} Régler le MPU6050 : \code{SMPLRT\_\allowbreak{}DIV} (\code{0x19}) = 1 et filtre \code{CONFIG} (\code{0x1A}) = 1, soit 500 Hz avec un filtre anti-repliement à \textbackslash{}\textasciitilde{}184 Hz ; activer la FIFO pour l'accéléromètre (\code{FIFO\_\allowbreak{}EN} \code{0x23} = \code{0x08}, \code{USER\_\allowbreak{}CTRL} \code{0x6A} = \code{0x40}). \code{sensor\_\allowbreak{}task} lit \code{FIFO\_\allowbreak{}COUNT} (\code{0x72}) puis les octets de \code{FIFO\_\allowbreak{}R\_\allowbreak{}W} (\code{0x74}) et pousse les échantillons dans un tampon circulaire en \textbf{PSRAM} (\code{heap\_\allowbreak{}caps\_\allowbreak{}malloc(.\allowbreak{}.\allowbreak{}.\allowbreak{},\allowbreak{} MALLOC\_\allowbreak{}CAP\_\allowbreak{}SPIRAM)}). \code{ai\_\allowbreak{}task} prend une fenêtre toutes les 500 ms, applique une fenêtre de Hann et une FFT de 512 points avec esp-dsp, puis calcule les caractéristiques dans \code{ai.\allowbreak{}c}.
+
+\textbf{5.2 — Mode collecte (J9).} Une commande signée \code{\{"cmd":\allowbreak{}"collect",\allowbreak{}"value":\allowbreak{}1\}} (ou une option de compilation) fait écrire chaque fenêtre sur le port série, une ligne CSV par échantillon : \code{t\_\allowbreak{}ms,\allowbreak{}ax,\allowbreak{}ay,\allowbreak{}az,\allowbreak{}current\_\allowbreak{}ma,\allowbreak{}speed\_\allowbreak{}rpm}. Le script PC enregistre dans un fichier nommé par la classe :
+
+\begin{codebox}
+\begin{Verbatim}
+python pc\collect\collect.py --port COM13 --baud 921600 --label balourd --minutes 5
+\end{Verbatim}
+\end{codebox}
+
+Pourquoi le port série et pas MQTT : 500 lignes par seconde passeraient par TLS et le broker pour rien ; la liaison USB est plus simple et sans perte. Le moniteur ESP-IDF doit être fermé pendant la collecte (port occupé).
+
+\textbf{5.3 — Plan de collecte (J9 après-midi).} Pour chaque classe, 5 minutes à chacune des 3 vitesses de travail, soit environ 15 minutes et 1 800 fenêtres par classe. Noter dans le journal la position exacte de la masse et le nombre de tours de desserrage, pour pouvoir refaire la même panne. Le \textbf{J10 au matin}, enregistrer une nouvelle session de 2 minutes par classe et par vitesse : ce sera le jeu de test réel.
+
+\textbf{5.4 — Entraînement dans Edge Impulse (J10).} Dans le projet « mini-usine » :
+
+\begin{itemize}
+\item \emph{Data acquisition → Upload data} : envoyer les CSV avec le label correspondant ; laisser Edge Impulse séparer 80 \% entraînement / 20 \% test.
+\item \emph{Create impulse} : fenêtre 1 000 ms, pas 500 ms, fréquence 500 Hz ; bloc de traitement \textbf{Spectral Analysis} sur ax, ay, az ; bloc \textbf{Raw data} ou \textbf{Flatten} sur le courant et la vitesse ; bloc d'apprentissage \textbf{Classification} ; ajouter un bloc \textbf{Anomaly detection (K-means)} pour repérer ce qui ne ressemble à aucune classe connue.
+\item \emph{Classifier} : 2 couches denses de 20 et 10 neurones, 50 cycles d'entraînement (epochs) pour commencer. Viser plus de 90 \% de précision sur la validation.
+\item \emph{Deployment} : cible \textbf{C++ library}, optimisation \textbf{Quantized (int8)} + EON Compiler. Noter l'estimation de RAM, de flash et de latence affichée.
+\end{itemize}
+
+\textbf{5.5 — Intégration sur l'ESP32 (J10 après-midi – J11 matin).} Dézipper l'export dans \code{components/\allowbreak{}health\_\allowbreak{}model/\allowbreak{}}, ajouter un \code{CMake\allowbreak{}Lists.\allowbreak{}txt} qui compile ses sources C++ (s'inspirer du dépôt officiel \href{https://github.com/edgeimpulse/firmware-espressif-esp32}{github.com/edgeimpulse/firmware-espressif-esp32}). Dans \code{ai.\allowbreak{}c}, remplir le tampon d'entrée et appeler \code{run\_\allowbreak{}classifier()}. Si la Spectral Analysis est faite par la bibliothèque, elle remplace la FFT d'esp-dsp ; garder esp-dsp uniquement pour le plan de repli.
+
+\textbf{5.6 — Plan de repli (décision le J10 à midi).} Si l'intégration bloque encore à midi le J10, on passe au plan B sans attendre : les caractéristiques de 5.1 sont enregistrées en CSV, un \code{MLPClassifier} (scikit-learn, une couche cachée de 16 neurones) est entraîné dans \code{pc/\allowbreak{}ml/\allowbreak{}train.\allowbreak{}py}, et ses poids sont écrits dans un fichier \code{model\_\allowbreak{}weights.\allowbreak{}h} par le même script. L'inférence fait alors 30 lignes de C (deux multiplications matrice × vecteur et un softmax). On perd la quantification automatique, mais on garde un vrai réseau embarqué et un résultat démontrable.
+
+\textbf{5.7 — Indice de santé et décision (J11).} Indice brut = 100 × probabilité de \code{normal} × (1 − score d'anomalie normalisé, plafonné à 1). Lissage par moyenne glissante exponentielle (α = 0,1) pour éviter qu'une seule fenêtre douteuse fasse tout basculer. Décision :
+
+\begin{tablo}{|>{\raggedright\arraybackslash\hsize=0.774\hsize\linewidth=\hsize}X|>{\raggedright\arraybackslash\hsize=1.226\hsize\linewidth=\hsize}X|}
+\hline
+\textbf{Indice lissé} & \textbf{Action} \\ \hline
+\endfirsthead
+\hline
+\textbf{Indice lissé} & \textbf{Action} \\ \hline
+\endhead
+≥ 70 & rien \\ \hline
+40 à 70 pendant 10 s & alerte MQTT, voyant orange clignotant \\ \hline
+< 40 pendant 10 s & demande de passage en DÉGRADÉ (vitesse 50 \%) \\ \hline
+\end{tablo}
+
+\textbf{L'IA ne déclenche jamais l'ALARME ni l'arrêt} : un modèle peut se tromper, la sécurité reste aux règles simples et vérifiables du lot 2. Elle ne peut que ralentir la machine.
+
+\textbf{5.8 — Publication.} Nouveau sujet \code{usine/\allowbreak{}conv01/\allowbreak{}health}, 1 message par seconde : \code{\{"hi":\allowbreak{}87,\allowbreak{}"class":\allowbreak{}"normal",\allowbreak{}"p":\allowbreak{}[0.\allowbreak{}91,\allowbreak{}0.\allowbreak{}03,\allowbreak{}0.\allowbreak{}04,\allowbreak{}0.\allowbreak{}02],\allowbreak{}"anom":\allowbreak{}0.\allowbreak{}12,\allowbreak{}"t\_\allowbreak{}inf\_\allowbreak{}ms":\allowbreak{}9\}}. Ajouter \code{pattern write usine/\allowbreak{}\%u/\allowbreak{}health} dans l'ACL, un flux Node-RED vers le measurement \code{health}, et dans Grafana une jauge pour l'indice et une courbe des probabilités.
+
+\Needspace{6\baselineskip}\subsection*{Tests de validation du lot 5}
+\addcontentsline{toc}{subsection}{\texorpdfstring{Tests de validation du lot 5}{Tests de validation du lot 5}}
+
+\begin{tablo}{|>{\raggedright\arraybackslash\hsize=0.508\hsize\linewidth=\hsize}X|>{\raggedright\arraybackslash\hsize=0.685\hsize\linewidth=\hsize}X|>{\raggedright\arraybackslash\hsize=1.161\hsize\linewidth=\hsize}X|>{\raggedright\arraybackslash\hsize=1.646\hsize\linewidth=\hsize}X|}
+\hline
+\textbf{\#} & \textbf{Test} & \textbf{Méthode} & \textbf{Attendu} \\ \hline
+\endfirsthead
+\hline
+\textbf{\#} & \textbf{Test} & \textbf{Méthode} & \textbf{Attendu} \\ \hline
+\endhead
+T5.1 & Fréquence réelle & Compter les échantillons reçus en 10 s & 5 000 ± 1 \%, sans débordement de FIFO (bit \code{FIFO\_\allowbreak{}OFLOW\_\allowbreak{}INT}) \\ \hline
+T5.2 & Spectre & Tracer la FFT d'une fenêtre \code{balourd} en Python & Pic net à la fréquence de rotation du rouleau \\ \hline
+T5.3 & Volume de données & Compte dans Edge Impulse & ≥ 1 500 fenêtres par classe, classes équilibrées à ± 20 \% \\ \hline
+T5.4 & Précision (validation) & Edge Impulse & ≥ 90 \% \\ \hline
+T5.5 & Précision (test d'un autre jour) & \emph{Model testing} sur la session du J10 & ≥ 85 \% ; matrice de confusion recopiée dans le rapport \\ \hline
+T5.6 & Latence embarquée & \code{esp\_\allowbreak{}timer\_\allowbreak{}get\_\allowbreak{}time()} autour de \code{run\_\allowbreak{}classifier()} & < 50 ms (noter la valeur ; comparer à l'estimation Edge Impulse) \\ \hline
+T5.7 & Mémoire & \code{heap\_\allowbreak{}caps\_\allowbreak{}get\_\allowbreak{}free\_\allowbreak{}size} avant / après chargement & Assez de RAM interne restante pour TLS (> 100 Ko) \\ \hline
+T5.8 & Temps réel préservé & Refaire T1.12 et T2.7 avec l'IA active & Période capteurs et temps d'arrêt inchangés \\ \hline
+T5.9 & Reconnaissance en direct & Provoquer chaque panne 1 min & ≥ 8 fenêtres sur 10 dans la bonne classe \\ \hline
+T5.10 & Indice de santé & Passer de \code{normal} à \code{balourd} & L'indice descend sous 40 en moins de 20 s, la machine passe en DÉGRADÉ ; retour > 70 une fois la masse retirée \\ \hline
+T5.11 & Pas d'arrêt par l'IA & Forcer un indice à 0 dans une version de test & DÉGRADÉ seulement, jamais ALARME \\ \hline
+T5.12 & Tableau de bord & Grafana & Jauge et probabilités suivent la panne \\ \hline
+\end{tablo}
+
+\Needspace{6\baselineskip}\subsection*{Pièges connus}
+\addcontentsline{toc}{subsection}{\texorpdfstring{Pièges connus}{Pièges connus}}
+
+\begin{itemize}
+\item \textbf{Données d'une seule séance} : le modèle apprend le bruit du jour (position du câble USB, température). D'où le jeu de test enregistré le lendemain.
+\item \textbf{Fuite entre entraînement et test} : avec un recouvrement de 50 \%, deux fenêtres voisines se ressemblent beaucoup. Ne jamais mettre une même minute d'enregistrement dans les deux jeux : séparer par fichier, pas par fenêtre.
+\item \textbf{Vitesse confondue avec panne} : si toutes les données \code{normal} sont à la même vitesse, le modèle croira que « autre vitesse = panne ». D'où les 3 vitesses pour chaque classe.
+\item \textbf{FIFO qui déborde} : si \code{sensor\_\allowbreak{}task} est retardée de plus de \textbackslash{}\textasciitilde{}170 ms, la FIFO (1 024 octets = 170 échantillons de 6 octets) déborde. Lire \code{INT\_\allowbreak{}STATUS} et la vider en cas de débordement.
+\item \textbf{Taille de pile de \code{ai\_\allowbreak{}task}} : la bibliothèque d'inférence peut demander plus que les 8 Ko prévus. Surveiller avec \code{ux\allowbreak{}Task\allowbreak{}Get\allowbreak{}Stack\allowbreak{}High\allowbreak{}Water\allowbreak{}Mark}, passer à 16 Ko si besoin.
+\end{itemize}
+
+\textbf{Fin du lot} : CSV dans \code{data/\allowbreak{}} (s'ils dépassent 50 Mo, ne pas les mettre dans Git et le noter), matrice de confusion et mesures de latence dans \code{docs/\allowbreak{}}, commit \code{lot5:\allowbreak{} Tiny\allowbreak{}ML validé}.
+
+\clearpage
+\section[\texorpdfstring{Lot 6 — Détection d'intrusion, alertes Telegram, attaques A4 et A6 (J12, 18 décembre)}{Lot 6 — Détection d'intrusion, alertes Telegram, attaques A4 et A6 (J12, 18 décembre)}]{Lot 6 — Détection d'intrusion, alertes Telegram, attaques A4 et A6 (J12, 18 décembre)}
+
+\textbf{Objectif.} Un script Python surveille le trafic MQTT et les journaux du broker, repère ce qui s'écarte du fonctionnement normal, et prévient l'opérateur sur Telegram, comme pour les alarmes machine.
+
+\textbf{Pourquoi un seul jour.} Les briques existent déjà : le broker et ses journaux (lot 4), scikit-learn (installé), Node-RED (lot 3). Ce lot les assemble. Le lot 4 \textbf{empêche} les attaques connues ; ce lot \textbf{détecte} ce qui passe quand même, par exemple un appareil légitime mais compromis.
+
+\Needspace{6\baselineskip}\subsection*{Notions à comprendre}
+\addcontentsline{toc}{subsection}{\texorpdfstring{Notions à comprendre}{Notions à comprendre}}
+
+\begin{itemize}
+\item \textbf{IDS (Intrusion Detection System)} : système qui observe sans bloquer et lève une alerte. Deux approches complémentaires : par \textbf{règles} (seuils écrits à la main, faciles à expliquer) et par \textbf{anomalie} (un modèle apprend le comportement normal et signale l'inhabituel, y compris une attaque jamais vue).
+\item \textbf{Isolation Forest} : algorithme de détection d'anomalies. Il découpe les données au hasard ; un point anormal est isolé en très peu de coupes. Il s'entraîne \textbf{uniquement sur du trafic normal}, ce qui évite d'avoir à collecter des attaques.
+\item \textbf{Fenêtre de trafic} : toutes les 10 s et pour chaque client, on calcule des grandeurs : nombre de messages, taille moyenne, nombre de sujets distincts, commandes rejetées, connexions et déconnexions, échecs TLS.
+\item \textbf{Bot Telegram} : compte automatique piloté par une API HTTP. On lui envoie un message avec une simple requête \code{POST} vers \code{api.\allowbreak{}telegram.\allowbreak{}org}.
+\item \textbf{Anti-spam des alertes} : une même alerte n'est renvoyée qu'au plus toutes les 5 minutes. Sinon une attaque par inondation devient aussi une inondation du téléphone.
+\end{itemize}
+
+\Needspace{6\baselineskip}\subsection*{Outils}
+\addcontentsline{toc}{subsection}{\texorpdfstring{Outils}{Outils}}
+
+\begin{tablo}{|>{\raggedright\arraybackslash\hsize=0.562\hsize\linewidth=\hsize}X|>{\raggedright\arraybackslash\hsize=0.977\hsize\linewidth=\hsize}X|>{\raggedright\arraybackslash\hsize=1.462\hsize\linewidth=\hsize}X|}
+\hline
+\textbf{Besoin} & \textbf{Solution} & \textbf{Source} \\ \hline
+\endfirsthead
+\hline
+\textbf{Besoin} & \textbf{Solution} & \textbf{Source} \\ \hline
+\endhead
+Lecture MQTT en mTLS & \code{paho-\allowbreak{}mqtt} avec le certificat \code{ids} & \href{https://eclipse.dev/paho/}{eclipse.dev/paho} ; déjà installé \\ \hline
+Modèle d'anomalie & \code{sklearn.\allowbreak{}ensemble.\allowbreak{}Isolation\allowbreak{}Forest} & \href{https://scikit-learn.org/stable/modules/outlier_detection.html}{scikit-learn.org} \\ \hline
+Journal du broker & fichier de log Mosquitto & option \code{log\_\allowbreak{}dest file} \\ \hline
+Notifications & bot Telegram + nœud \emph{http request} de Node-RED & \href{https://core.telegram.org/bots}{core.telegram.org/bots} \\ \hline
+\end{tablo}
+
+\Needspace{6\baselineskip}\subsection*{Sous-étapes}
+\addcontentsline{toc}{subsection}{\texorpdfstring{Sous-étapes}{Sous-étapes}}
+
+\textbf{6.1 — Journal du broker.} Ajouter à \code{mosquitto.\allowbreak{}conf} :
+
+\begin{codebox}
+\begin{Verbatim}
+log_dest file D:/IoT/mosquitto/mosquitto.log
+log_dest stdout
+log_type error
+log_type warning
+log_type notice
+log_type information
+connection_messages true
+log_timestamp_format %Y-%m-%dT%H:%M:%S
+\end{Verbatim}
+\end{codebox}
+
+Ajouter aussi des limites qui serviront contre l'inondation : \code{max\_\allowbreak{}packet\_\allowbreak{}size 4096} (aucun de nos messages ne dépasse 1 Ko) et \code{max\_\allowbreak{}queued\_\allowbreak{}messages 100}.
+
+\textbf{6.2 — Collecte du trafic normal.} \code{pc/\allowbreak{}ids/\allowbreak{}ids.\allowbreak{}py} s'abonne à \code{usine/\allowbreak{}\#} avec le certificat \code{ids}, lit le journal en continu (comme \code{tail -\allowbreak{}f}), et écrit une ligne de caractéristiques par client toutes les 10 s dans \code{data/\allowbreak{}ids\_\allowbreak{}normal.\allowbreak{}csv}. Le laisser tourner \textbf{au moins 1 heure} de fonctionnement normal varié : démarrages, arrêts, changements de consigne depuis Node-RED, une alarme acquittée, un redémarrage de l'ESP32.
+
+\textbf{6.3 — Entraînement.} \code{pc/\allowbreak{}ids/\allowbreak{}train\_\allowbreak{}ids.\allowbreak{}py} :
+
+\begin{codebox}
+\begin{Verbatim}
+import pandas as pd, joblib
+from sklearn.ensemble import IsolationForest
+X = pd.read_csv("data/ids_normal.csv").drop(columns=["t", "client"])
+model = IsolationForest(n_estimators=200, contamination=0.01, random_state=0).fit(X)
+joblib.dump(model, "pc/ids/iforest.joblib")
+\end{Verbatim}
+\end{codebox}
+
+\code{contamination=\allowbreak{}0.\allowbreak{}01} signifie : « au plus 1 \% du trafic normal sera signalé ». C'est le réglage entre fausses alertes et alertes manquées ; l'ajuster après T6.2.
+
+\textbf{6.4 — Détection.} En mode surveillance, \code{ids.\allowbreak{}py} passe chaque fenêtre dans le modèle et applique en plus des règles fixes :
+
+\begin{tablo}{|>{\raggedright\arraybackslash\hsize=0.810\hsize\linewidth=\hsize}X|>{\raggedright\arraybackslash\hsize=1.190\hsize\linewidth=\hsize}X|}
+\hline
+\textbf{Règle} & \textbf{Seuil de départ} \\ \hline
+\endfirsthead
+\hline
+\textbf{Règle} & \textbf{Seuil de départ} \\ \hline
+\endhead
+Débit d'un client & > 5 fois son débit normal maximal \\ \hline
+Commandes rejetées (HMAC, rejeu) & ≥ 3 en 1 minute \\ \hline
+Échecs de connexion TLS & ≥ 5 en 1 minute depuis une même adresse IP \\ \hline
+Client inconnu connecté & tout CN hors de la liste \code{conv01}, \code{nodered}, \code{ids} \\ \hline
+Appareil hors ligne & \code{status =\allowbreak{} offline} pendant plus de 30 s \\ \hline
+\end{tablo}
+
+Chaque détection publie sur \code{ids/\allowbreak{}alert} : \code{\{"type":\allowbreak{}"flood",\allowbreak{}"client":\allowbreak{}"conv02",\allowbreak{}"score":\allowbreak{}-\allowbreak{}0.\allowbreak{}31,\allowbreak{}"detail":\allowbreak{}"412 msg/\allowbreak{}10 s"\}}.
+
+\textbf{6.5 — Bot Telegram.} Dans Telegram, écrire à \textbf{@BotFather}, envoyer \code{/\allowbreak{}newbot}, choisir un nom : il renvoie un \textbf{jeton}. Envoyer un message quelconque au nouveau bot, puis ouvrir dans un navigateur \code{https:\allowbreak{}/\allowbreak{}/\allowbreak{}api.\allowbreak{}telegram.\allowbreak{}org/\allowbreak{}bot<JETON>/\allowbreak{}get\allowbreak{}Updates} pour lire le \code{chat.\allowbreak{}id}. Le jeton est un secret : le mettre dans une variable d'environnement de Node-RED (\code{TELEGRAM\_\allowbreak{}TOKEN}), jamais dans \code{flows.\allowbreak{}json}.
+
+\textbf{6.6 — Flux d'alerte dans Node-RED.} Trois entrées : \code{ids/\allowbreak{}alert}, \code{usine/\allowbreak{}+/\allowbreak{}alarm} et \code{usine/\allowbreak{}+/\allowbreak{}health} (seulement quand l'indice passe sous 40) → nœud \emph{function} qui met en forme et applique l'anti-spam (mémoire \code{flow.\allowbreak{}get}/\code{flow.\allowbreak{}set} de la dernière alerte par type) → nœud \emph{http request} en \code{POST} vers \code{https:\allowbreak{}/\allowbreak{}/\allowbreak{}api.\allowbreak{}telegram.\allowbreak{}org/\allowbreak{}bot\{\{env.\allowbreak{}TELEGRAM\_\allowbreak{}TOKEN\}\}/\allowbreak{}send\allowbreak{}Message} avec \code{\{"chat\_\allowbreak{}id":\allowbreak{} …,\allowbreak{} "text":\allowbreak{} …\}}. Écrire aussi chaque alerte dans InfluxDB (measurement \code{events}) et l'afficher en \textbf{annotation} sur les courbes de Grafana.
+
+\textbf{6.7 — Attaques A4 et A6.} Vérifier que les intitulés correspondent à ceux de la fiche ; on les entend ici ainsi :
+
+\begin{itemize}
+\item \textbf{A4 — Inondation par un appareil compromis.} Créer un certificat de test \code{conv02} (même commande qu'en 4.1). \code{a4\_\allowbreak{}flood.\allowbreak{}py} se connecte avec et publie 200 messages par seconde sur \code{usine/\allowbreak{}conv02/\allowbreak{}telemetry}. Les ACL l'autorisent (c'est son propre sujet) : seule la détection peut le voir.
+\item \textbf{A6 — Tentatives de connexion répétées.} \code{a6\_\allowbreak{}scan.\allowbreak{}py} ouvre 50 connexions TLS en 30 s avec un certificat d'une CA étrangère (celui de A2 b). Toutes échouent ; il faut que l'IDS les voie dans le journal et alerte.
+\end{itemize}
+
+\Needspace{6\baselineskip}\subsection*{Tests de validation du lot 6}
+\addcontentsline{toc}{subsection}{\texorpdfstring{Tests de validation du lot 6}{Tests de validation du lot 6}}
+
+\begin{tablo}{|>{\raggedright\arraybackslash\hsize=0.516\hsize\linewidth=\hsize}X|>{\raggedright\arraybackslash\hsize=0.689\hsize\linewidth=\hsize}X|>{\raggedright\arraybackslash\hsize=1.257\hsize\linewidth=\hsize}X|>{\raggedright\arraybackslash\hsize=1.537\hsize\linewidth=\hsize}X|}
+\hline
+\textbf{\#} & \textbf{Test} & \textbf{Méthode} & \textbf{Attendu} \\ \hline
+\endfirsthead
+\hline
+\textbf{\#} & \textbf{Test} & \textbf{Méthode} & \textbf{Attendu} \\ \hline
+\endhead
+T6.1 & Journal & Connecter puis déconnecter l'ESP32 & Lignes \code{New client connected … conv01} dans \code{mosquitto.\allowbreak{}log} \\ \hline
+T6.2 & Fausses alertes & 30 min de fonctionnement normal (autre jour que la collecte) & ≤ 2 alertes \\ \hline
+T6.3 & A4 détectée & Lancer \code{a4\_\allowbreak{}flood.\allowbreak{}py} & Alerte \code{flood} en < 20 s, Telegram reçu \\ \hline
+T6.4 & A4 sans effet sur la machine & Pendant A4 & La régulation et le temps d'arrêt d'urgence restent conformes (T2.7) \\ \hline
+T6.5 & A6 détectée & Lancer \code{a6\_\allowbreak{}scan.\allowbreak{}py} & Alerte \code{tls\_\allowbreak{}fail} en < 30 s \\ \hline
+T6.6 & A3 détectée & Relancer \code{a3\_\allowbreak{}replay.\allowbreak{}py} (lot 4) & Alerte \code{cmd\_\allowbreak{}rejected} \\ \hline
+T6.7 & Client inconnu & Connexion avec \code{conv02} & Alerte \code{unknown\_\allowbreak{}client} \\ \hline
+T6.8 & Alarme machine & Arrêt d'urgence & Message Telegram en < 10 s \\ \hline
+T6.9 & Anti-spam & A4 pendant 5 min & Un seul message Telegram pour le type \code{flood} \\ \hline
+T6.10 & Secrets & \code{git grep -\allowbreak{}I "api.\allowbreak{}telegram.\allowbreak{}org/\allowbreak{}bot[0-\allowbreak{}9]"} & Aucun jeton dans le dépôt \\ \hline
+\end{tablo}
+
+\Needspace{6\baselineskip}\subsection*{Pièges connus}
+\addcontentsline{toc}{subsection}{\texorpdfstring{Pièges connus}{Pièges connus}}
+
+\begin{itemize}
+\item \textbf{Node-RED et ses secrets} : les mots de passe des nœuds vont dans \code{flows\_\allowbreak{}cred.\allowbreak{}json}, chiffré avec \code{credential\allowbreak{}Secret} (dans \code{settings.\allowbreak{}js}). Ajouter \code{flows\_\allowbreak{}cred.\allowbreak{}json} au \code{.\allowbreak{}gitignore}.
+\item \textbf{Modèle entraîné sur trop peu de trafic} : moins d'une heure, et chaque redémarrage de l'ESP32 paraît anormal. Inclure ces événements dans la collecte.
+\item \textbf{Échelle des grandeurs} : Isolation Forest supporte des colonnes d'échelles différentes, mais pas une colonne constante (toujours 0) : la retirer.
+\item \textbf{Journal verrouillé} : sous Windows, lire \code{mosquitto.\allowbreak{}log} en mode partagé (ouverture en lecture seule) pour ne pas bloquer Mosquitto.
+\end{itemize}
+
+\textbf{Fin du lot} : captures des messages Telegram et des alertes dans Grafana dans \code{docs/\allowbreak{}attaques/\allowbreak{}}, tableau STRIDE complété (ligne D), commit \code{lot6:\allowbreak{} détection validée}.
+
+\clearpage
+\section[\texorpdfstring{Lot 7 — Écran, mesures, rapport et démonstration (J13–J14, 19–20 décembre)}{Lot 7 — Écran, mesures, rapport et démonstration (J13–J14, 19–20 décembre)}]{Lot 7 — Écran, mesures, rapport et démonstration (J13–J14, 19–20 décembre)}
+
+\textbf{Objectif.} Le projet est mesuré avec des chiffres, documenté pour qu'un autre puisse le refaire, et présentable en 10 minutes sans improvisation.
+
+\textbf{Pourquoi deux jours entiers.} Un système qui marche mais dont on ne peut pas prouver les performances vaut peu à l'évaluation. Les mesures demandent du temps de machine (essais répétés, endurance), et le rapport s'écrit vite seulement si le journal a été tenu à chaque lot.
+
+\Needspace{6\baselineskip}\subsection*{7.1 — Écran OLED (J13, 2 h maximum)}
+\addcontentsline{toc}{subsection}{\texorpdfstring{7.1 — Écran OLED (J13, 2 h maximum)}{7.1 — Écran OLED (J13, 2 h maximum)}}
+
+C'est un « Should » : à faire seulement si les lots 1 à 6 sont validés. Pilote \code{esp\_\allowbreak{}lcd\_\allowbreak{}panel\_\allowbreak{}ssd1306.\allowbreak{}h} (inclus dans ESP-IDF) sur le bus I2C déjà créé, adresse \code{0x3C}. esp\textbackslash{}\_lcd n'affiche que des pixels : ajouter une police 8 × 8 sous forme de tableau C (domaine public, par exemple « font8x8 ») et une fonction qui écrit une chaîne dans un tampon de 128 × 64 bits, envoyé toutes les 200 ms par \code{display\_\allowbreak{}task}. Contenu : état de la machine, vitesse / consigne, indice de santé, IP et état MQTT. Comme l'écran partage le bus avec les capteurs, vérifier ensuite que T1.12 (période de 20 ms) tient toujours.
+
+\Needspace{6\baselineskip}\subsection*{7.2 — Essai d'endurance (nuit du J12 au J13)}
+\addcontentsline{toc}{subsection}{\texorpdfstring{7.2 — Essai d'endurance (nuit du J12 au J13)}{7.2 — Essai d'endurance (nuit du J12 au J13)}}
+
+Laisser tourner le système complet 8 heures, convoyeur en marche lente, IDS actif. Au démarrage, l'ESP32 publie la cause de son dernier redémarrage (\code{esp\_\allowbreak{}reset\_\allowbreak{}reason()}) sur \code{usine/\allowbreak{}conv01/\allowbreak{}status}. Le matin, vérifier dans Grafana : aucun trou de données, aucun redémarrage, mémoire libre stable.
+
+\Needspace{6\baselineskip}\subsection*{7.3 — Campagne de mesures (J13)}
+\addcontentsline{toc}{subsection}{\texorpdfstring{7.3 — Campagne de mesures (J13)}{7.3 — Campagne de mesures (J13)}}
+
+Chaque mesure est répétée (au moins 10 fois quand c'est possible) et on note la moyenne, le minimum et le maximum. La plupart ont déjà été faites aux lots précédents : on les refait ici \textbf{sur le système complet}, toutes fonctions actives.
+
+\begin{tablo}{|>{\raggedright\arraybackslash\hsize=0.986\hsize\linewidth=\hsize}X|>{\raggedright\arraybackslash\hsize=1.504\hsize\linewidth=\hsize}X|>{\raggedright\arraybackslash\hsize=0.510\hsize\linewidth=\hsize}X|}
+\hline
+\textbf{Indicateur} & \textbf{Méthode} & \textbf{Origine} \\ \hline
+\endfirsthead
+\hline
+\textbf{Indicateur} & \textbf{Méthode} & \textbf{Origine} \\ \hline
+\endhead
+Temps de réaction à l'arrêt d'urgence & horodatages GPIO 15 → relais & T2.7 \\ \hline
+Précision de régulation & temps de montée, dépassement, erreur finale & T2.5 \\ \hline
+Gigue de \code{sensor\_\allowbreak{}task} & écart maximal à 20 ms sur 10 000 cycles & T1.12 \\ \hline
+Charge processeur par cœur et par tâche & \code{v\allowbreak{}Task\allowbreak{}Get\allowbreak{}Run\allowbreak{}Time\allowbreak{}Stats()} (activer \emph{FreeRTOS → Enable run time stats} dans menuconfig) & nouveau \\ \hline
+Taille du programme et mémoire & \code{idf.\allowbreak{}py size} et \code{idf.\allowbreak{}py size-\allowbreak{}components} & nouveau \\ \hline
+Latence de bout en bout & horodatage ESP32 (\code{ts}) comparé à l'heure de réception dans Node-RED (les deux horloges sont synchronisées par NTP) & nouveau \\ \hline
+Temps de connexion TLS & début de connexion → \code{MQTT\_\allowbreak{}EVENT\_\allowbreak{}CONNECTED} & T4.5 \\ \hline
+Latence d'inférence, RAM du modèle & \code{esp\_\allowbreak{}timer\_\allowbreak{}get\_\allowbreak{}time()} & T5.6, T5.7 \\ \hline
+Précision du modèle & matrice de confusion sur le jeu de test & T5.5 \\ \hline
+IDS : détections et fausses alertes & A3, A4, A6 rejouées ; 30 min normales & T6.2 – T6.6 \\ \hline
+Disponibilité & endurance de 8 h & 7.2 \\ \hline
+\end{tablo}
+
+Un script \code{pc/\allowbreak{}ml/\allowbreak{}report\_\allowbreak{}plots.\allowbreak{}py} produit toutes les figures (courbes PID, matrice de confusion, histogramme de latence) à partir des CSV, pour qu'elles soient reproductibles.
+
+\Needspace{6\baselineskip}\subsection*{7.4 — Rapport (J13 après-midi – J14 matin)}
+\addcontentsline{toc}{subsection}{\texorpdfstring{7.4 — Rapport (J13 après-midi – J14 matin)}{7.4 — Rapport (J13 après-midi – J14 matin)}}
+
+Plan proposé, chaque partie renvoyant aux tests du lot correspondant :
+
+\begin{itemize}
+\item Contexte et cahier des charges (reprise de la fiche, priorités MoSCoW, ce qui a été coupé et pourquoi)
+\item Architecture : matérielle (schéma de câblage), logicielle (tâches, cœurs, priorités, flux de données), réseau (MQTT, sujets, PKI)
+\item Temps réel et sûreté : machine à états, couches de sécurité, mesures du lot 2
+\item Chaîne de données et supervision : captures de Grafana
+\item Cybersécurité : STRIDE, mTLS, ACL, HMAC, attaques et preuves, IDS, risques résiduels
+\item IA embarquée : données, caractéristiques, modèle, quantification, résultats, limites
+\item Résultats chiffrés (tableau de 7.3) et comparaison aux objectifs
+\item Bilan, limites et suites (chiffrement de la flash, Secure Boot, mise à jour OTA signée)
+\item Annexes : procédure d'installation, journal de bord
+\end{itemize}
+
+\Needspace{6\baselineskip}\subsection*{7.5 — Scénario de démonstration (J14 après-midi)}
+\addcontentsline{toc}{subsection}{\texorpdfstring{7.5 — Scénario de démonstration (J14 après-midi)}{7.5 — Scénario de démonstration (J14 après-midi)}}
+
+\begin{tablo}{|>{\raggedright\arraybackslash\hsize=0.495\hsize\linewidth=\hsize}X|>{\raggedright\arraybackslash\hsize=1.140\hsize\linewidth=\hsize}X|>{\raggedright\arraybackslash\hsize=1.364\hsize\linewidth=\hsize}X|}
+\hline
+\textbf{Minute} & \textbf{Action} & \textbf{Ce que le jury voit} \\ \hline
+\endfirsthead
+\hline
+\textbf{Minute} & \textbf{Action} & \textbf{Ce que le jury voit} \\ \hline
+\endhead
+0–1 & Présentation de la maquette et de l'architecture & schéma, convoyeur à l'arrêt \\ \hline
+1–3 & Démarrage et consigne depuis Node-RED & Grafana : vitesse qui rejoint la consigne ; écran OLED \\ \hline
+3–4 & Freinage de la bande à la main & le PID compense en direct \\ \hline
+4–5 & Arrêt d'urgence, puis acquittement & relais coupé, buzzer, Telegram reçu, retour en ARRÊT \\ \hline
+5–7 & Pose de la masse de balourd & l'indice de santé baisse, passage en DÉGRADÉ, alerte \\ \hline
+7–9 & Attaques A3 puis A4 & commande rejetée, alerte IDS sur Telegram, machine non perturbée \\ \hline
+9–10 & Wireshark : trafic chiffré ; tableau des résultats & preuves chiffrées \\ \hline
+\end{tablo}
+
+Répéter la démo deux fois en entier. Prévoir une \textbf{vidéo de secours} de chaque étape (le Wi-Fi d'une salle d'examen est souvent capricieux) et, si possible, le partage de connexion d'un téléphone comme réseau de repli, avec l'IP du PC réservée et un \code{server.\allowbreak{}crt} déjà généré pour cette adresse.
+
+\Needspace{6\baselineskip}\subsection*{7.6 — Reproductibilité}
+\addcontentsline{toc}{subsection}{\texorpdfstring{7.6 — Reproductibilité}{7.6 — Reproductibilité}}
+
+Écrire \code{README.\allowbreak{}md} à la racine : prérequis (section Environnement PC de ce document), clonage, copie de \code{secrets.\allowbreak{}h.\allowbreak{}example}, création de la PKI, compilation, lancement des services. Puis le \textbf{tester vraiment} : cloner le dépôt dans un nouveau dossier, suivre le README à la lettre, et noter chaque étape manquante.
+
+\Needspace{6\baselineskip}\subsection*{Tests de validation finale}
+\addcontentsline{toc}{subsection}{\texorpdfstring{Tests de validation finale}{Tests de validation finale}}
+
+\begin{tablo}{|>{\raggedright\arraybackslash\hsize=0.500\hsize\linewidth=\hsize}X|>{\raggedright\arraybackslash\hsize=0.689\hsize\linewidth=\hsize}X|>{\raggedright\arraybackslash\hsize=1.811\hsize\linewidth=\hsize}X|}
+\hline
+\textbf{\#} & \textbf{Test} & \textbf{Attendu} \\ \hline
+\endfirsthead
+\hline
+\textbf{\#} & \textbf{Test} & \textbf{Attendu} \\ \hline
+\endhead
+T7.1 & Endurance 8 h & 0 redémarrage, 0 trou de données, mémoire libre stable à ± 2 Ko \\ \hline
+T7.2 & Charge processeur & Cœur 1 (temps réel) < 50 \% ; marge sur le cœur 0 \\ \hline
+T7.3 & Tous les tests des lots 1 à 6 & Repassés sur le système complet, résultats dans le tableau 7.3 \\ \hline
+T7.4 & Clone neuf & Le projet compile et tourne en suivant seulement le README \\ \hline
+T7.5 & Dépôt propre & T4.14 et T6.10 repassés sur tout l'historique \\ \hline
+T7.6 & Démo chronométrée & 10 min ± 1, deux fois sans incident \\ \hline
+\end{tablo}
+
+\textbf{Fin du projet} : tag Git \code{v1.\allowbreak{}0}, rapport en PDF dans \code{docs/\allowbreak{}}, vidéo de secours sauvegardée hors du PC.
+
+\clearpage
+\section[\texorpdfstring{Méthode de travail : Git, journal, routine quotidienne}{Méthode de travail : Git, journal, routine quotidienne}]{Méthode de travail : Git, journal, routine quotidienne}
+
+\Needspace{6\baselineskip}\subsection*{Mettre le projet sous Git (J1, 10 minutes)}
+\addcontentsline{toc}{subsection}{\texorpdfstring{Mettre le projet sous Git (J1, 10 minutes)}{Mettre le projet sous Git (J1, 10 minutes)}}
+
+Le dossier \code{Projet} n'est pas encore un dépôt. Compléter d'abord \code{.\allowbreak{}gitignore} avec les lignes propres au PC :
+
+\begin{codebox}
+\begin{Verbatim}
+pc/.venv/
+flows_cred.json
+*.csr
+*.srl
+__pycache__/
+\end{Verbatim}
+\end{codebox}
+
+Puis :
+
+\begin{codebox}
+\begin{Verbatim}
+cd D:\GCSE\GCSE2\S1\Technologies_IoT_architectes_protocoles_et_applications\Projet
+git init -b main
+git add .
+git status          # vérifier qu'aucun .key, secrets.h ou build/ n'apparaît
+git commit -m "lot0: squelette FreeRTOS, partitions, machine à états"
+\end{Verbatim}
+\end{codebox}
+
+Pour une sauvegarde distante, créer un dépôt \textbf{privé} sur GitHub ou GitLab et \code{git push}. Toujours lancer \code{git status} avant \code{git add .\allowbreak{}} : c'est le dernier moment où l'on voit passer un secret.
+
+\Needspace{6\baselineskip}\subsection*{Règles de commit}
+\addcontentsline{toc}{subsection}{\texorpdfstring{Règles de commit}{Règles de commit}}
+
+\begin{itemize}
+\item Un commit par sous-étape qui marche, avec un message qui dit quoi et dans quel lot : \code{lot2:\allowbreak{} PID réglé,\allowbreak{} Kp=\allowbreak{}0.\allowbreak{}8 Ki=\allowbreak{}2.\allowbreak{}5}.
+\item Un commit de fin de lot, après tous les tests, suivi d'un tag : \code{git tag lot2}. Si un lot suivant casse tout, \code{git diff lot2} montre exactement ce qui a changé.
+\item Une seule branche (\code{main}) : en travaillant seul sur 14 jours, les branches coûtent plus qu'elles ne rapportent. Pour une expérience risquée (plan B du lot 5), une branche temporaire \code{essai-\allowbreak{}sklearn}.
+\end{itemize}
+
+\Needspace{6\baselineskip}\subsection*{Journal de bord (\code{docs/\allowbreak{}journal.\allowbreak{}md})}
+\addcontentsline{toc}{subsection}{\texorpdfstring{Journal de bord (\code{docs/\allowbreak{}journal.\allowbreak{}md})}{Journal de bord (docs/journal.md)}}
+
+C'est la matière première du rapport et la preuve du travail. Une entrée par jour, 10 minutes maximum :
+
+\begin{codebox}
+\begin{Verbatim}
+## J5 — 11/12 — Lot 3 (Wi-Fi, MQTT)
+Objectif du jour : 3.1 à 3.6
+Fait : Wi-Fi + SNTP + publication telemetry
+Tests : T3.1 OK (IP en 3,2 s) ; T3.4 OK ; T3.6 OK (offline en 13 s)
+Problèmes : broker injoignable → Mosquitto écoutait seulement en local ; ajout de `listener 1883 0.0.0.0`
+Décisions : sujets usine/<id>/<type> (permet les ACL par appareil)
+Demain : 3.7 à 3.9, tests T3.7 à T3.13
+\end{Verbatim}
+\end{codebox}
+
+Toujours noter les \textbf{valeurs mesurées}, pas seulement « OK » : le rapport en a besoin.
+
+\Needspace{6\baselineskip}\subsection*{Routine quotidienne (plus de 4 h par jour)}
+\addcontentsline{toc}{subsection}{\texorpdfstring{Routine quotidienne (plus de 4 h par jour)}{Routine quotidienne (plus de 4 h par jour)}}
+
+\begin{tablo}{|>{\raggedright\arraybackslash\hsize=0.542\hsize\linewidth=\hsize}X|>{\raggedright\arraybackslash\hsize=0.609\hsize\linewidth=\hsize}X|>{\raggedright\arraybackslash\hsize=1.849\hsize\linewidth=\hsize}X|}
+\hline
+\textbf{Moment} & \textbf{Durée} & \textbf{Contenu} \\ \hline
+\endfirsthead
+\hline
+\textbf{Moment} & \textbf{Durée} & \textbf{Contenu} \\ \hline
+\endhead
+Début & 10 min & relire l'entrée d'hier, choisir les sous-étapes du jour \\ \hline
+Bloc 1 & \textbackslash{}\textasciitilde{}1 h 45 & réalisation \\ \hline
+Pause & 15 min & loin de l'écran \\ \hline
+Bloc 2 & \textbackslash{}\textasciitilde{}1 h 45 & réalisation et tests \\ \hline
+Fin & 20 min & tests du jour, journal, commit, push \\ \hline
+\end{tablo}
+
+\Needspace{6\baselineskip}\subsection*{Quand ça bloque}
+\addcontentsline{toc}{subsection}{\texorpdfstring{Quand ça bloque}{Quand ça bloque}}
+
+\begin{itemize}
+\item \textbf{Plus de 45 minutes sur un même problème} : écrire en une phrase ce qui est attendu et ce qui se passe, puis chercher le message d'erreur exact dans la documentation Espressif et le forum \href{https://esp32.com}{esp32.com}.
+\item \textbf{Plus de 2 heures} : appliquer le plan de repli du lot s'il existe, sinon réduire (une classe en moins, une attaque en moins) et le noter dans le journal. Un lot réduit mais validé vaut mieux qu'un lot complet qui ne marche pas.
+\item \textbf{Retard de plus d'une demi-journée sur le planning} : couper d'abord les « Could » (OLED, annotation Grafana), puis les « Should » (anomalie K-means, A6), jamais les « Must » (sécurité machine, mTLS, TinyML de base, démo).
+\end{itemize}
+
+\Needspace{6\baselineskip}\subsection*{Sauvegardes}
+\addcontentsline{toc}{subsection}{\texorpdfstring{Sauvegardes}{Sauvegardes}}
+
+En plus du dépôt distant : copier \code{pc/\allowbreak{}pki/\allowbreak{}ca.\allowbreak{}key} et \code{main/\allowbreak{}secrets.\allowbreak{}h} sur une clé USB (ils ne sont pas dans Git), et exporter chaque soir les flux Node-RED et le tableau de bord Grafana (ils sont versionnés en JSON).
+
+\clearpage
+\section[\texorpdfstring{Sources et documentation de référence}{Sources et documentation de référence}]{Sources et documentation de référence}
+
+Sources officielles d'abord : les tutoriels de blogs visent souvent d'anciennes versions (ESP-IDF 4, ancien pilote I2C, Arduino).
+
+\Needspace{6\baselineskip}\subsection*{ESP32 et ESP-IDF}
+\addcontentsline{toc}{subsection}{\texorpdfstring{ESP32 et ESP-IDF}{ESP32 et ESP-IDF}}
+
+\begin{itemize}
+\item Documentation ESP-IDF pour l'ESP32-S3 (choisir la version v6.1 en haut à gauche) : \href{https://docs.espressif.com/projects/esp-idf/en/latest/esp32s3/}{docs.espressif.com/projects/esp-idf}
+\item Exemples officiels, à copier comme point de départ : dossier \code{D:\allowbreak{}\textbackslash{}\allowbreak{}Espressif\textbackslash{}\allowbreak{}v6.\allowbreak{}1.\allowbreak{}1\textbackslash{}\allowbreak{}esp-\allowbreak{}idf\textbackslash{}\allowbreak{}examples} (\code{peripherals/\allowbreak{}i2c}, \code{peripherals/\allowbreak{}pcnt}, \code{peripherals/\allowbreak{}ledc}, \code{protocols/\allowbreak{}mqtt}, \code{wifi/\allowbreak{}getting\_\allowbreak{}started/\allowbreak{}station})
+\item Registre de composants : \href{https://components.espressif.com}{components.espressif.com}
+\item Fiche technique de l'ESP32-S3 et du module WROOM-1 (brochage, broches réservées) : \href{https://www.espressif.com/en/support/documents/technical-documents}{espressif.com/en/support/documents/technical-documents}
+\item Documentation FreeRTOS (tâches, files, notifications) : \href{https://www.freertos.org/Documentation/00-Overview}{freertos.org/Documentation}
+\item Forum : \href{https://esp32.com}{esp32.com}
+\end{itemize}
+
+\Needspace{6\baselineskip}\subsection*{Capteurs et actionneurs}
+\addcontentsline{toc}{subsection}{\texorpdfstring{Capteurs et actionneurs}{Capteurs et actionneurs}}
+
+\begin{itemize}
+\item MPU-6050, fiche technique et carte des registres : \href{https://invensense.tdk.com/products/motion-tracking/6-axis/mpu-6050/}{invensense.tdk.com}
+\item INA226 : \href{https://www.ti.com/product/INA226}{ti.com/product/INA226}
+\item DS18B20 : \href{https://www.analog.com/en/products/ds18b20.html}{analog.com}
+\item SSD1306 : fiche technique Solomon Systech (chercher « SSD1306 datasheet »)
+\item Fiche technique du pont en H utilisé (selon la référence montée sur la maquette)
+\end{itemize}
+
+\Needspace{6\baselineskip}\subsection*{Réseau et données}
+\addcontentsline{toc}{subsection}{\texorpdfstring{Réseau et données}{Réseau et données}}
+
+\begin{itemize}
+\item Spécification MQTT 3.1.1 et 5 : \href{https://mqtt.org/mqtt-specification/}{mqtt.org/mqtt-specification}
+\item Mosquitto, configuration : \href{https://mosquitto.org/man/mosquitto-conf-5.html}{mosquitto.org/man/mosquitto-conf-5.html}
+\item Node-RED : \href{https://nodered.org/docs/}{nodered.org/docs}
+\item InfluxDB 2 et le langage Flux : \href{https://docs.influxdata.com/influxdb/v2/}{docs.influxdata.com/influxdb/v2}
+\item Grafana : \href{https://grafana.com/docs/grafana/latest/}{grafana.com/docs/grafana/latest}
+\end{itemize}
+
+\Needspace{6\baselineskip}\subsection*{Sécurité}
+\addcontentsline{toc}{subsection}{\texorpdfstring{Sécurité}{Sécurité}}
+
+\begin{itemize}
+\item OpenSSL, commandes \code{req}, \code{x509}, \code{ecparam} : \href{https://docs.openssl.org/master/man1/}{docs.openssl.org}
+\item Mbed TLS et l'API PSA Crypto : \href{https://mbed-tls.readthedocs.io/en/latest/}{mbed-tls.readthedocs.io}
+\item HMAC, RFC 2104 : \href{https://www.rfc-editor.org/rfc/rfc2104}{rfc-editor.org/rfc/rfc2104}
+\item Modèle de menaces STRIDE (Microsoft) : \href{https://learn.microsoft.com/en-us/azure/security/develop/threat-modeling-tool-threats}{learn.microsoft.com, Threat Modeling Tool}
+\item Guide de sécurité de l'Internet des objets, OWASP IoT Top 10 : \href{https://owasp.org/www-project-internet-of-things/}{owasp.org/www-project-internet-of-things}
+\end{itemize}
+
+\Needspace{6\baselineskip}\subsection*{IA embarquée et détection}
+\addcontentsline{toc}{subsection}{\texorpdfstring{IA embarquée et détection}{IA embarquée et détection}}
+
+\begin{itemize}
+\item Edge Impulse, documentation et intégration ESP32 : \href{https://docs.edgeimpulse.com}{docs.edgeimpulse.com}
+\item TensorFlow Lite for Microcontrollers : \href{https://ai.google.dev/edge/litert/microcontrollers/overview}{ai.google.dev/edge/litert/microcontrollers}
+\item ESP-DSP (FFT) : \href{https://docs.espressif.com/projects/esp-dsp/en/latest/}{docs.espressif.com/projects/esp-dsp}
+\item scikit-learn, Isolation Forest : \href{https://scikit-learn.org/stable/modules/outlier_detection.html\#isolation-forest}{scikit-learn.org}
+\item Livre de référence : P. Warden et D. Situnayake, \emph{TinyML}, O'Reilly, 2019
+\end{itemize}
+
+\Needspace{6\baselineskip}\subsection*{Documents du projet}
+\addcontentsline{toc}{subsection}{\texorpdfstring{Documents du projet}{Documents du projet}}
+
+\begin{itemize}
+\item Fiche de projet : \code{Fiche\_\allowbreak{}de\_\allowbreak{}projet\_\allowbreak{}Io\allowbreak{}T.\allowbreak{}pdf} (annexes A.1 à A.3 : PKI, configuration Mosquitto, partitions)
+\item Guide de prise en main d'ESP-IDF (document précédent) : \href{https://claude.ai/artifact/GkHLfMwjEU5Sg6FNto6s15}{Guide ESP-IDF : de zéro au programme sur l'ESP32-S3}
+\end{itemize}

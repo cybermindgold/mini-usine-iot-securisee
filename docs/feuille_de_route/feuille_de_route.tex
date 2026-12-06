@@ -1,0 +1,127 @@
+% =====================================================================
+% Feuille de route du projet « Mini-usine connectée »
+% Même mise en page que les rapports GCSE 2 (FPGA, Administration systèmes et réseaux)
+% Compilation : lualatex feuille_de_route.tex (deux passes pour la table des matières)
+% Le corps (body.tex) est généré par md2tex.py à partir de feuille_de_route.md.
+% lualatex plutôt que pdflatex : le texte contient des caractères Unicode
+% (flèches, Ω, ≤, traits de l'arborescence) que pdflatex ne sait pas afficher.
+% =====================================================================
+\documentclass[12pt,a4paper]{article}
+
+\usepackage{fontspec}
+% Police Latin Modern (identique à lmodern) ; les rares symboles absents
+% (Ω, ≤, ≥, flèches) sont pris dans Cambria.
+\directlua{luaotfload.add_fallback("repli",{"Cambria:mode=node;","Segoe UI Symbol:mode=node;"})}
+% tailles optiques comme lmodern sous pdflatex (lmr12 pour le texte, lmr17 pour les titres)
+\setmainfont{lmroman10-regular.otf}[
+  UprightFeatures={SizeFeatures={{Size=-8.5,Font=lmroman7-regular.otf},{Size=8.5-11.5,Font=lmroman10-regular.otf},
+    {Size=11.5-15,Font=lmroman12-regular.otf},{Size=15-,Font=lmroman17-regular.otf}}},
+  BoldFont=lmroman10-bold.otf,
+  BoldFeatures={SizeFeatures={{Size=-11.5,Font=lmroman10-bold.otf},{Size=11.5-,Font=lmroman12-bold.otf}}},
+  ItalicFont=lmroman10-italic.otf,
+  ItalicFeatures={SizeFeatures={{Size=-11.5,Font=lmroman10-italic.otf},{Size=11.5-,Font=lmroman12-italic.otf}}},
+  BoldItalicFont=lmroman10-bolditalic.otf,
+  SmallCapsFont=lmromancaps10-regular.otf,RawFeature={fallback=repli}]
+\setsansfont{lmsans10}[Extension=.otf,UprightFont=*-regular,BoldFont=*-bold,
+  ItalicFont=*-oblique,BoldItalicFont=*-boldoblique,RawFeature={fallback=repli}]
+\setmonofont{lmmono10}[Extension=.otf,UprightFont=*-regular,ItalicFont=*-italic,
+  BoldFont=lmmonolt10-bold,RawFeature={fallback=repli}]
+\newfontfamily\codefont{Consolas}[Scale=0.85] % blocs de code : traits d'arborescence alignés
+\usepackage[french]{babel}
+\frenchsetup{AutoSpacePunctuation=false}
+\usepackage[a4paper,margin=2.5cm]{geometry}
+\usepackage{graphicx}
+\usepackage[table]{xcolor}
+\usepackage{float}
+\usepackage{array}
+\usepackage{xltabular}
+\usepackage{caption}
+\usepackage[most]{tcolorbox}
+\usepackage{fvextra}
+\usepackage{needspace}
+\usepackage{enumitem}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,shapes.geometric}
+\usepackage[hidelinks,pdfauthor={COMPAORE Abdoul Djalilou},
+  pdftitle={Mini-usine connectée - feuille de route du projet - GCSE 2}]{hyperref}
+\usepackage{url}
+\urlstyle{tt}
+
+\setcounter{tocdepth}{1}   % une page de sommaire : les lots seulement
+\setcounter{secnumdepth}{1}   % sections numérotées, sous-sections non numérotées
+\definecolor{lblue}{RGB}{20,20,160}
+\definecolor{lgray}{gray}{0.94}
+% couleurs des schémas
+\colorlet{accent}{lblue}
+\definecolor{axisc}{RGB}{110,110,110}
+\definecolor{gridc}{RGB}{215,215,215}
+\definecolor{quiet}{RGB}{90,90,90}
+
+\captionsetup{labelsep=endash,font=small}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.55em}
+\setlength{\emergencystretch}{3em}
+\widowpenalty=10000
+\clubpenalty=10000
+\renewcommand{\arraystretch}{1.3}
+\setlist{itemsep=2pt,topsep=3pt}
+
+% ---------- code ----------
+% en ligne (équivalent de \cmd des rapports, mais avec coupures autorisées)
+\DeclareRobustCommand{\code}[1]{\leavevmode{\ttfamily #1}}
+% blocs : fond gris, cadre fin (même rendu que le style « texte » des listings)
+\fvset{fontsize=\footnotesize,formatcom=\codefont,breaklines=true,breakanywhere=true}
+\newtcolorbox{codebox}{breakable,enhanced,sharp corners,colback=lgray,colframe=black!45,
+  boxrule=0.4pt,left=4pt,right=4pt,top=2pt,bottom=2pt,before skip=0.4em,after skip=0.6em}
+
+% ---------- tableaux (grille, comme dans les rapports) ----------
+\newenvironment{tablo}[1]
+  {\par\small\setlength{\tabcolsep}{5pt}\xltabular{\linewidth}{#1}}
+  {\endxltabular\par}
+
+% ---------- page de garde ----------
+\newcommand{\auteurs}{COMPAORE Abdoul Djalilou}
+\newcommand{\encadrant}{À compléter}   % nom de l'enseignant du module IoT
+\newcommand{\pagedegarde}{%
+\begin{titlepage}
+\thispagestyle{empty}
+\centering
+\vspace*{0.6cm}
+\includegraphics[width=0.38\textwidth]{images/logo.jpg}
+
+\vspace{2.6cm}
+{\large\bfseries Génie en Cybersécurité et Systèmes Embarqués 2}\\[0.4em]
+{\bfseries Technologies IoT : architectures, protocoles et applications}
+
+\vspace{2.8cm}
+\begin{tcolorbox}[colback=lgray,colframe=blue,arc=3mm,boxrule=0.4pt,halign=center,
+                  left=6pt,right=6pt,top=8pt,bottom=8pt]
+{\fontsize{26}{32}\selectfont FEUILLE DE ROUTE\\ DU PROJET}\\[0.8em]
+{\large\bfseries Mini-usine connectée}\\[0.3em]
+{\normalsize Maintenance prédictive, IA embarquée et cybersécurité : 7 lots en 2 semaines}
+\end{tcolorbox}
+
+\vfill
+\noindent
+\begin{minipage}[t]{0.48\textwidth}
+\raggedright\textit{Réalisé par :}\\[0.2em]
+\textbf{\auteurs}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.48\textwidth}
+\raggedleft\textit{Encadré par :}\\[0.2em]
+\textbf{\encadrant}
+\end{minipage}
+
+\vspace{1.8cm}
+Année Universitaire : 2026 - 2027
+\vspace{0.8cm}
+\end{titlepage}
+\pagenumbering{arabic}
+\tableofcontents
+\clearpage
+}
+
+\begin{document}
+\pagedegarde
+\input{body}
+\end{document}

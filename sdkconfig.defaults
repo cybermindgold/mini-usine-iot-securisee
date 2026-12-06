@@ -1,0 +1,16 @@
+# Reglages de base de la carte ESP32-S3-N16R8 (16 Mo flash, 8 Mo PSRAM octale).
+# Lus a la creation de sdkconfig : supprimer sdkconfig pour les reappliquer.
+
+CONFIG_IDF_TARGET="esp32s3"
+
+# Flash 16 Mo et table de partitions de la fiche (annexe A.3)
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+
+# PSRAM octale 8 Mo
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+
+# Tick FreeRTOS a 1 kHz : periodes de 10 ms precises pour la tache de securite
+CONFIG_FREERTOS_HZ=1000
