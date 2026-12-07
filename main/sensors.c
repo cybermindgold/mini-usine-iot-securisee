@@ -60,12 +60,45 @@ static void check_i2c_bus(void)
     }
 }
 
+/* Lit un registre de 16 bits (octet de poids fort en premier). */
+static esp_err_t read_reg16(i2c_master_dev_handle_t dev, uint8_t reg, uint16_t *out)
+{
+    uint8_t buf[2];
+    esp_err_t err = i2c_master_transmit_receive(dev, &reg, 1, buf, 2, 50);
+    if (err != ESP_OK) {
+        return err;
+    }
+    *out = (buf[0] << 8) | buf[1];
+    return ESP_OK;
+}
+
+/* T1.6 : lit les registres d'identite 0xFE et 0xFF a l'adresse addr. */
+static void identify(uint8_t addr)
+{
+    i2c_master_dev_handle_t dev;
+    const i2c_device_config_t cfg = {
+        .dev_addr_length = I2C_ADDR_BIT_LEN_7,
+        .device_address = addr,
+        .scl_speed_hz = I2C_FREQ_HZ,
+    };
+    if (i2c_master_bus_add_device(g_i2c_bus, &cfg, &dev) != ESP_OK) {
+        return;
+    }
+    uint16_t manuf = 0, die = 0;
+    esp_err_t e1 = read_reg16(dev, 0xFE, &manuf);
+    esp_err_t e2 = read_reg16(dev, 0xFF, &die);
+    ESP_LOGI(TAG, "0x%02X : fabricant=0x%04X (%s)  puce=0x%04X (%s)",
+             addr, manuf, esp_err_to_name(e1), die, esp_err_to_name(e2));
+    i2c_master_bus_rm_device(dev);
+}
+
 void sensor_task(void *arg)
 {
     ESP_LOGI(TAG, "demarree (coeur %d, priorite %d)", xPortGetCoreID(), uxTaskPriorityGet(NULL));
 
     check_i2c_bus();
-
+    identify(0x40);
+    identify(0x50);
     uint32_t cycles = 0;
     TickType_t last = xTaskGetTickCount();
 
