@@ -7,7 +7,8 @@
  *   g_i2c_mutex : a prendre pour une SEQUENCE de plusieurs echanges qui ne
  *                 doit pas etre coupee (ex. lire le compteur FIFO puis la FIFO).
  *                 Un echange isole n'en a pas besoin : le pilote I2C
- *                 d'ESP-IDF serialise deja chaque transaction.
+ *                 d'ESP-IDF serialise deja chaque transaction
+ * Partie melanger avec HC-020k
  */
 #include <stdbool.h>
 #include <stdint.h>
