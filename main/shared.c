@@ -1,5 +1,5 @@
 /*
- * Ressources partagees : bus I2C et mutex (voir shared.h).
+ * Ressources partagees : bus I2C, mutex et boite aux lettres des mesures (voir shared.h).
  */
 #include "esp_log.h"
 
@@ -10,6 +10,17 @@ static const char *TAG = "shared";
 
 i2c_master_bus_handle_t g_i2c_bus   = NULL;
 SemaphoreHandle_t       g_i2c_mutex = NULL;
+QueueHandle_t           g_sensor_mbox = NULL;
+
+void sensor_data_publish(const sensor_data_t *d)
+{
+    xQueueOverwrite(g_sensor_mbox, d);          /* ne bloque jamais : ecrase l'ancienne */
+}
+
+bool sensor_data_get(sensor_data_t *out)
+{
+    return xQueuePeek(g_sensor_mbox, out, 0) == pdTRUE;   /* 0 = ne pas attendre */
+}
 
 esp_err_t shared_init(void)
 {
@@ -31,6 +42,11 @@ esp_err_t shared_init(void)
 
     g_i2c_mutex = xSemaphoreCreateMutex();
     if (g_i2c_mutex == NULL) {
+        return ESP_ERR_NO_MEM;
+    }
+
+    g_sensor_mbox = xQueueCreate(1, sizeof(sensor_data_t));   /* taille 1 = boite aux lettres */
+    if (g_sensor_mbox == NULL) {
         return ESP_ERR_NO_MEM;
     }
 

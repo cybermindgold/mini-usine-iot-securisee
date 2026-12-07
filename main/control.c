@@ -9,9 +9,11 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 
 #include "config.h"
 #include "app_state.h"
+#include "shared.h"
 #include "tasks.h"
 
 static const char *TAG = "control";
@@ -26,8 +28,15 @@ void control_task(void *arg)
     while (1) {
         cycles++;
         if (cycles % (2000 / CONTROL_TASK_MS) == 0) {
-            ESP_LOGI(TAG, "cycle %lu, etat %s (moteur pas encore pilote)",
-                     (unsigned long)cycles, app_state_name(app_state_get()));
+            /* T1.x : un lecteur d'une autre tache recoit bien les mesures de sensor_task */
+            sensor_data_t d;
+            if (sensor_data_get(&d)) {
+                int64_t age_ms = (esp_timer_get_time() - d.t_us) / 1000;
+                ESP_LOGI(TAG, "etat %s | lu mesure #%lu (age %lld ms) : %.1f tr/min",
+                         app_state_name(app_state_get()), (unsigned long)d.seq, age_ms, d.rpm);
+            } else {
+                ESP_LOGW(TAG, "etat %s | aucune mesure publiee", app_state_name(app_state_get()));
+            }
         }
         vTaskDelayUntil(&last, pdMS_TO_TICKS(CONTROL_TASK_MS));
     }

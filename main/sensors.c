@@ -7,9 +7,14 @@
  *                     codeur PCNT (1.7), boite aux lettres (1.8).
  */
 #include <stdbool.h>
+#include <math.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_log.h"
+#include "esp_timer.h"
+#include "driver/gpio.h"
+#include "ds18b20.h"
+#include "onewire_bus.h"
 
 #include "config.h"
 #include "shared.h"
@@ -246,6 +251,113 @@ static esp_err_t mpu6050_read(float acc[3], float gyro[3])
     return ESP_OK;
 }
 
+/* ===== DS18B20 : temperature du moteur (etape 1.6) =====
+ * Bus 1-Wire sur PIN_ONEWIRE, pull-up 4,7 kohm externe.
+ * Une conversion 12 bits bloque ~800 ms (vTaskDelay dans le composant) : si on l'appelait
+ * dans sensor_task, sa periode de 20 ms deviendrait ~820 ms et le MPU6050 serait echantillonne
+ * 40 fois trop lentement pour l'IA. D'ou une tache a part, de basse priorite. */
+static volatile float s_temp_c = NAN;   /* NAN = « pas encore de mesure » */
+
+static void temp_task(void *arg)
+{
+    onewire_bus_handle_t bus;
+    const onewire_bus_config_t bus_cfg = { .bus_gpio_num = PIN_ONEWIRE };
+    const onewire_bus_rmt_config_t rmt_cfg = { .max_rx_bytes = 10 };
+    ds18b20_device_handle_t ds;
+    const ds18b20_config_t ds_cfg = {};
+
+    if (onewire_new_bus_rmt(&bus_cfg, &rmt_cfg, &bus) != ESP_OK ||
+        ds18b20_new_device_from_bus(bus, &ds_cfg, &ds) != ESP_OK) {
+        ESP_LOGE(TAG, "DS18B20 introuvable sur GPIO %d : verifier DATA et la 4,7 kohm", PIN_ONEWIRE);
+        vTaskDelete(NULL);
+    }
+    ESP_LOGI(TAG, "DS18B20 trouve (coeur %d, priorite %d)", xPortGetCoreID(), uxTaskPriorityGet(NULL));
+
+    while (1) {
+        float t;
+        if (ds18b20_trigger_temperature_conversion(ds) == ESP_OK &&
+            ds18b20_get_temperature(ds, &t) == ESP_OK) {
+            s_temp_c = t;
+        } else {
+            s_temp_c = NAN;              /* capteur debranche : on ne garde pas une vieille valeur */
+        }
+        vTaskDelay(pdMS_TO_TICKS(TEMP_TASK_MS));
+    }
+}
+
+/* ===== HC-020K : vitesse du rouleau (etape 1.7) =====
+ * Disque a ENCODER_SLOTS fentes sur l'axe du rouleau, une impulsion par fente.
+ * Compter les impulsions toutes les 20 ms ne marche pas (0 ou 1 impulsion par fenetre).
+ * On CHRONOMETRE donc le temps entre deux fentes (interruption + esp_timer, precision 1 us)
+ * et on fait la moyenne sur un tour complet (gomme les defauts de decoupe du disque). */
+#define ENC_MIN_PERIOD_US  500       /* < 500 us entre fentes = rebond du comparateur, ignore */
+#define ENC_TIMEOUT_US     1000000   /* plus de fente depuis 1 s : rouleau considere a l'arret */
+
+static portMUX_TYPE s_enc_mux = portMUX_INITIALIZER_UNLOCKED;
+static int64_t  s_enc_last_us;                  /* heure du dernier front valide */
+static uint32_t s_enc_periods[ENCODER_SLOTS];   /* les 20 dernieres periodes (tampon circulaire) */
+static int      s_enc_idx, s_enc_count;
+
+/* Interruption : le strict minimum (relever l'heure, ranger la periode), rien d'autre.
+ * IRAM_ATTR : le code est en RAM, il reste executable meme pendant une ecriture en flash. */
+static void IRAM_ATTR encoder_isr(void *arg)
+{
+    int64_t now = esp_timer_get_time();
+    portENTER_CRITICAL_ISR(&s_enc_mux);
+    int64_t dt = now - s_enc_last_us;
+    if (dt >= ENC_MIN_PERIOD_US) {
+        if (dt <= ENC_TIMEOUT_US) {
+            s_enc_periods[s_enc_idx] = (uint32_t)dt;
+            s_enc_idx = (s_enc_idx + 1) % ENCODER_SLOTS;
+            if (s_enc_count < ENCODER_SLOTS) {
+                s_enc_count++;
+            }
+        } else {
+            s_enc_count = 0;   /* redemarrage apres un arret : l'ancienne periode est fausse */
+        }
+        s_enc_last_us = now;
+    }
+    portEXIT_CRITICAL_ISR(&s_enc_mux);
+}
+
+static esp_err_t encoder_init(void)
+{
+    const gpio_config_t in = {
+        .pin_bit_mask = 1ULL << PIN_ENCODER,
+        .mode = GPIO_MODE_INPUT,
+        .pull_up_en = GPIO_PULLUP_ENABLE,
+        .intr_type = GPIO_INTR_POSEDGE,          /* un front montant par fente */
+    };
+    esp_err_t err = gpio_config(&in);
+    if (err != ESP_OK) {
+        return err;
+    }
+    err = gpio_install_isr_service(0);
+    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {   /* deja installe : pas grave */
+        return err;
+    }
+    return gpio_isr_handler_add(PIN_ENCODER, encoder_isr, NULL);
+}
+
+/* Vitesse du rouleau en tours par minute, 0 si arrete. */
+static float encoder_rpm(void)
+{
+    uint64_t sum = 0;
+    portENTER_CRITICAL(&s_enc_mux);   /* copie coherente : l'ISR ne peut pas modifier en meme temps */
+    int n = s_enc_count;
+    int64_t last = s_enc_last_us;
+    for (int i = 0; i < n; i++) {
+        sum += s_enc_periods[i];
+    }
+    portEXIT_CRITICAL(&s_enc_mux);
+
+    if (n == 0 || esp_timer_get_time() - last > ENC_TIMEOUT_US) {
+        return 0.0f;
+    }
+    float period_us = (float)sum / n;                     /* temps moyen entre deux fentes */
+    return 60e6f / (period_us * ENCODER_SLOTS);           /* 60 s / duree d'un tour */
+}
+
 void sensor_task(void *arg)
 {
     ESP_LOGI(TAG, "demarree (coeur %d, priorite %d)", xPortGetCoreID(), uxTaskPriorityGet(NULL));
@@ -258,21 +370,41 @@ void sensor_task(void *arg)
     if (mpu6050_calibrate() != ESP_OK) {
         ESP_LOGW(TAG, "MPU6050 : calibration ratee, valeurs non corrigees");
     }
+    ESP_ERROR_CHECK(encoder_init());
+    xTaskCreatePinnedToCore(temp_task, "temp", TEMP_TASK_STACK, NULL,
+                            TEMP_TASK_PRIO, NULL, TEMP_TASK_CORE);
 
-    uint32_t cycles = 0;
+    sensor_data_t d = { 0 };
     TickType_t last = xTaskGetTickCount();
 
     while (1) {
-        cycles++;
-        if (cycles % (2000 / SENSOR_TASK_MS) == 0) {
-            ESP_LOGI(TAG, "cycle %lu", (unsigned long)cycles);
-            float v, ma;
-            esp_err_t err = ina226_read(&v, &ma);
-            ESP_LOGI(TAG, "INA226 : %.3f V  %.1f mA (%s)", v, ma, esp_err_to_name(err));
-            float a[3] = {0}, g[3] = {0};
-            err = mpu6050_read(a, g);
-            ESP_LOGI(TAG, "MPU6050 : a = %+.2f %+.2f %+.2f g   w = %+.1f %+.1f %+.1f deg/s (%s)",
-                     a[0], a[1], a[2], g[0], g[1], g[2], esp_err_to_name(err));
+        /* 1. Acquisition de tous les capteurs, a chaque cycle (20 ms) */
+        int64_t t0 = esp_timer_get_time();
+        d.seq++;
+        d.t_us = t0;
+        d.err = 0;
+        if (ina226_read(&d.bus_v, &d.current_ma) != ESP_OK) {
+            d.err |= SENSOR_ERR_INA226;
+        }
+        if (mpu6050_read(d.acc_g, d.gyro_dps) != ESP_OK) {
+            d.err |= SENSOR_ERR_MPU6050;
+        }
+        d.temp_c = s_temp_c;                                   /* derniere valeur de temp_task */
+        d.rpm = encoder_rpm();
+        d.belt_mps = d.rpm * 3.14159f * ROLLER_DIAMETER_MM / 60000.0f;
+
+        /* 2. Publication dans la boite aux lettres : copie d'un bloc, ecrase l'ancienne */
+        sensor_data_publish(&d);
+        int64_t busy_us = esp_timer_get_time() - t0;
+
+        /* 3. Trace toutes les 2 s, avec le temps d'acquisition (budget : 20 000 us) */
+        if (d.seq % (2000 / SENSOR_TASK_MS) == 0) {
+            ESP_LOGI(TAG, "#%lu  %.3f V %.1f mA | a %+.2f %+.2f %+.2f g | w %+.1f %+.1f %+.1f deg/s"
+                          " | %.2f C | %.1f tr/min %.3f m/s | err 0x%lx | %lld us",
+                     (unsigned long)d.seq, d.bus_v, d.current_ma,
+                     d.acc_g[0], d.acc_g[1], d.acc_g[2],
+                     d.gyro_dps[0], d.gyro_dps[1], d.gyro_dps[2],
+                     d.temp_c, d.rpm, d.belt_mps, (unsigned long)d.err, busy_us);
         }
         vTaskDelayUntil(&last, pdMS_TO_TICKS(SENSOR_TASK_MS));
     }

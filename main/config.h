@@ -20,8 +20,9 @@
 
 /* ---- Capteurs ---- */
 #define PIN_ONEWIRE        GPIO_NUM_10   /* DS18B20, pull-up 4,7 kOhm vers 3,3 V */
-#define PIN_ENCODER        GPIO_NUM_11   /* HC-020K moteur, alimente en 3,3 V    */
-#define PIN_ENCODER2       GPIO_NUM_47   /* HC-020K rouleau (option)             */
+#define PIN_ENCODER        GPIO_NUM_11   /* HC-020K sur l'axe du rouleau, alimente en 3,3 V */
+#define ENCODER_SLOTS      20            /* fentes du disque = impulsions par tour */
+#define ROLLER_DIAMETER_MM 0.0f          /* A MESURER : 0 = vitesse du tapis non calculee */
 #define PIN_INA_ALERT      GPIO_NUM_21   /* INA226 ALERT, actif bas              */
 
 /* ---- Moteur (DRV8833) ---- */
@@ -72,3 +73,10 @@
 #define DISPLAY_TASK_PRIO   5
 #define DISPLAY_TASK_MS     200
 #define DISPLAY_TASK_STACK  4096
+
+/* Sous-tache de sensor_task : le DS18B20 bloque ~800 ms par conversion,
+ * on l'isole pour ne pas casser la periode de 20 ms de sensor_task. */
+#define TEMP_TASK_CORE      0
+#define TEMP_TASK_PRIO      3
+#define TEMP_TASK_MS        1000
+#define TEMP_TASK_STACK     3072
