@@ -1,5 +1,6 @@
 idf_component_register(SRCS "main.c"
                             "app_state.c"
+                            "shared.c"
                             "safety.c"
                             "sensors.c"
                             "control.c"
