@@ -21,8 +21,8 @@ static const char *TAG = "safety";
 
 static void relay_set(bool motor_powered)
 {
-    /* Securite positive : relais ouvert (0) = moteur coupe. */
-    gpio_set_level(PIN_RELAY, motor_powered ? 1 : 0);
+    /* Securite positive : relais ouvert = moteur coupe. RELAY_ON_LEVEL depend du module. */
+    gpio_set_level(PIN_RELAY, motor_powered ? RELAY_ON_LEVEL : !RELAY_ON_LEVEL);
 }
 
 static void safety_gpio_init(void)

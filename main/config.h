@@ -28,11 +28,14 @@
 /* ---- Moteur (DRV8833) ---- */
 #define PIN_MOTOR_A        GPIO_NUM_4    /* AIN1, PWM 20 kHz */
 #define PIN_MOTOR_B        GPIO_NUM_5    /* AIN2, PWM 20 kHz */
-#define PIN_DRV_FAULT      GPIO_NUM_38   /* nFAULT, drain ouvert, actif bas */
+/* Pas de PIN_DRV_FAULT : le module DRV8833 (format TB6612) ne sort pas nFAULT.
+ * Le defaut du pont est detecte indirectement (surintensite INA226, moteur bloque). */
 #define MOTOR_PWM_FREQ_HZ  20000
+#define MOTOR_TEST_STEPS   1             /* 1 = test 2.1 des paliers au demarrage, 0 = normal */
 
 /* ---- Actionneurs ---- */
-#define PIN_RELAY          GPIO_NUM_7    /* coupure moteur, NO : 0 = moteur coupe */
+#define PIN_RELAY          GPIO_NUM_7    /* coupure moteur, contact NO */
+#define RELAY_ON_LEVEL     1             /* niveau de IN qui ferme le relais (0 si module actif bas) */
 #define PIN_SERVO          GPIO_NUM_6    /* SG90, 50 Hz */
 #define PIN_FAN            GPIO_NUM_16   /* via transistor/MOSFET */
 
