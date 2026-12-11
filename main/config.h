@@ -31,13 +31,18 @@
 /* Pas de PIN_DRV_FAULT : le module DRV8833 (format TB6612) ne sort pas nFAULT.
  * Le defaut du pont est detecte indirectement (surintensite INA226, moteur bloque). */
 #define MOTOR_PWM_FREQ_HZ  20000
-#define MOTOR_TEST_STEPS   1             /* 1 = test 2.1 des paliers au demarrage, 0 = normal */
+#define MOTOR_TEST_STEPS   0             /* 1 = test 2.1 des paliers au demarrage, 0 = normal */
 
 /* ---- Actionneurs ---- */
 #define PIN_RELAY          GPIO_NUM_7    /* coupure moteur, contact NO */
 #define RELAY_ON_LEVEL     1             /* niveau de IN qui ferme le relais (0 si module actif bas) */
-#define PIN_SERVO          GPIO_NUM_6    /* SG90, 50 Hz */
-#define PIN_FAN            GPIO_NUM_16   /* via transistor/MOSFET */
+#define PIN_SERVO          GPIO_NUM_6    /* SG90, signal orange ; + sur les piles */
+#define SERVO_MIN_US       500           /* impulsion pour 0 deg   */
+#define SERVO_MAX_US       2500          /* impulsion pour 180 deg */
+#define SERVO_TEST         1             /* 1 = balayage 0/90/180 deg (T2.3), 0 = normal */
+#define PIN_FAN            GPIO_NUM_16   /* module ventilateur L9110 : INA ; INB a GND */
+#define FAN_ON_C           35.0f         /* le ventilateur demarre a partir de ...  */
+#define FAN_OFF_C          32.0f         /* ... et ne s'arrete qu'en dessous de (hysteresis) */
 
 /* ---- Interface operateur ---- */
 #define PIN_BUZZER         GPIO_NUM_12
