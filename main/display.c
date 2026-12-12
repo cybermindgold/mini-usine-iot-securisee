@@ -2,12 +2,22 @@
  * display_task : interface operateur locale (fiche, BF9 et section 5.3).
  * Coeur 0, priorite 5, periode 200 ms.
  *
- * Deja en place : 3 LED et buzzer selon l'etat de la machine.
+ * LED et buzzer selon l'etat de la machine :
  *   ARRET   : rouge clignotante     NORMAL : verte
  *   DEGRADE : orange                ALARME : rouge fixe + buzzer
- * A ajouter     : ecran OLED SSD1306 (I2C 0x3C) : etat, vitesse, classe IA,
- *                 indice de sante, etat reseau.
+ *
+ * Ecran OLED SSD1306 128 x 64 (I2C 0x3C), 8 lignes de 21 caracteres, rafraichi toutes
+ * les 600 ms : etat, vitesse, consigne, commande, tension/courant, temperature.
+ * A ajouter : classe IA et indice de sante (lot 5), etat reseau (lot 3).
+ *
+ * Partage du bus I2C : l'image complete (1024 octets) prend ~23 ms a 400 kHz, plus
+ * que la periode de sensor_task (20 ms). On l'envoie donc ligne par ligne (128 octets,
+ * ~3 ms chacune) : entre deux lignes, sensor_task (priorite 20) reprend le bus.
  */
+#include <ctype.h>
+#include <math.h>
+#include <stdarg.h>
+#include <stdio.h>
 #include <string.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -21,14 +31,21 @@
 #include "app_state.h"
 #include "shared.h"
 #include "tasks.h"
+#include "font5x7.h"
 
 static const char *TAG = "display";
 
-/* ===== TEST TEMPORAIRE OLED (7 dec.) : a supprimer avant le lot 7 ===== */
-#define OLED_W  128
-#define OLED_H  64
+/* ===== Ecran OLED ===== */
+#define OLED_W      128
+#define OLED_H      64
+#define OLED_LINES  (OLED_H / 8)     /* 8 lignes de texte (une par « page » de 8 pixels) */
+#define OLED_COLS   (OLED_W / 6)     /* 21 caracteres de 6 pixels (5 + 1 d'espace) */
+#define OLED_EVERY  3                /* rafraichir 1 fois sur 3 : 600 ms */
 
-static void oled_test(void)
+static esp_lcd_panel_handle_t s_panel;
+static uint8_t s_fb[OLED_LINES][OLED_W];   /* image de l'ecran : 1 octet = 8 pixels verticaux */
+
+static bool oled_init(void)
 {
     /* Couche 1 : « panel IO » = comment parler a l'ecran sur le bus I2C */
     esp_lcd_panel_io_handle_t io = NULL;
@@ -42,35 +59,86 @@ static void oled_test(void)
     };
     if (esp_lcd_new_panel_io_i2c(g_i2c_bus, &io_cfg, &io) != ESP_OK) {
         ESP_LOGE(TAG, "OLED : panel IO impossible");
-        return;
+        return false;
     }
 
     /* Couche 2 : « panel » = le pilote du controleur SSD1306 */
-    esp_lcd_panel_handle_t panel = NULL;
     esp_lcd_panel_ssd1306_config_t ssd_cfg = { .height = OLED_H };
     const esp_lcd_panel_dev_config_t panel_cfg = {
         .bits_per_pixel = 1,        /* 1 bit par pixel : allume ou eteint */
         .reset_gpio_num = -1,       /* pas de broche RESET cablee */
         .vendor_config = &ssd_cfg,
     };
-    if (esp_lcd_new_panel_ssd1306(io, &panel_cfg, &panel) != ESP_OK ||
-        esp_lcd_panel_reset(panel) != ESP_OK ||
-        esp_lcd_panel_init(panel) != ESP_OK ||
-        esp_lcd_panel_disp_on_off(panel, true) != ESP_OK) {
+    if (esp_lcd_new_panel_ssd1306(io, &panel_cfg, &s_panel) != ESP_OK ||
+        esp_lcd_panel_reset(s_panel) != ESP_OK ||
+        esp_lcd_panel_init(s_panel) != ESP_OK ||
+        esp_lcd_panel_disp_on_off(s_panel, true) != ESP_OK) {
         ESP_LOGE(TAG, "OLED : initialisation impossible");
-        return;
+        s_panel = NULL;
+        return false;
     }
+    ESP_LOGI(TAG, "OLED : pret (%d lignes de %d caracteres)", OLED_LINES, OLED_COLS);
+    return true;
+}
 
-    /* 128 x 64 pixels, 1 bit par pixel = 1024 octets. 0xAA = 10101010 :
-     * dans chaque colonne de 8 pixels, un sur deux est allume -> fines rayures horizontales. */
-    static uint8_t img[OLED_W * OLED_H / 8];
-    memset(img, 0xAA, sizeof(img));
-    if (esp_lcd_panel_draw_bitmap(panel, 0, 0, OLED_W, OLED_H, img) == ESP_OK) {
-        ESP_LOGI(TAG, "OLED : motif affiche (rayures horizontales)");
+/* Ecrit un texte sur une ligne (0-7), complete par des espaces. invert : fond allume. */
+static void oled_line(int line, bool invert, const char *fmt, ...)
+{
+    char txt[OLED_COLS + 1];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(txt, sizeof(txt), fmt, ap);
+    va_end(ap);
+
+    uint8_t *row = s_fb[line];
+    memset(row, 0, OLED_W);
+    for (int i = 0; i < OLED_COLS && txt[i]; i++) {
+        int c = toupper((unsigned char)txt[i]);
+        if (c < FONT_FIRST || c > FONT_LAST) {
+            c = '?';
+        }
+        memcpy(&row[i * 6], font5x7[c - FONT_FIRST], 5);
+    }
+    if (invert) {
+        for (int x = 0; x < OLED_W; x++) {
+            row[x] = ~row[x];
+        }
     }
 }
-/* ===== FIN DU TEST TEMPORAIRE OLED ===== */
 
+static void oled_flush(void)
+{
+    for (int p = 0; p < OLED_LINES; p++) {
+        esp_lcd_panel_draw_bitmap(s_panel, 0, p * 8, OLED_W, p * 8 + 8, s_fb[p]);
+    }
+}
+
+static void oled_render(machine_state_t st)
+{
+    sensor_data_t d;
+    bool ok = sensor_data_get(&d);
+
+    /* ligne 0 : etat, en negatif en ALARME pour qu'il saute aux yeux */
+    oled_line(0, st == STATE_ALARME, "MINI-USINE  %s", app_state_name(st));
+    if (!ok) {
+        oled_line(1, false, "CAPTEURS : ATTENTE");
+        for (int l = 2; l < OLED_LINES; l++) oled_line(l, false, "");
+        return;
+    }
+    oled_line(1, false, "VITESSE  %4.0f TR/MIN", d.rpm);
+    oled_line(2, false, "CONSIGNE %4.0f TR/MIN", control_get_setpoint_rpm());
+    oled_line(3, false, "MOTEUR   %4.0f %%", 100.0f * control_get_duty());
+    oled_line(4, false, "%5.2f V  %5.0f MA", d.bus_v, d.current_ma);
+    if (isnan(d.temp_c)) {
+        oled_line(5, false, "TEMP --.-C  VENT %s", control_get_fan_on() ? "ON" : "OFF");
+    } else {
+        oled_line(5, false, "TEMP %4.1fC  VENT %s", d.temp_c, control_get_fan_on() ? "ON" : "OFF");
+    }
+    oled_line(6, false, d.err ? "ERREUR CAPTEUR 0X%X" : "IA : -- (LOT 5)", (unsigned)d.err);
+    oled_line(7, false, "RESEAU : -- (LOT 3)");
+}
+
+/* ===== LED et buzzer ===== */
 static void leds_set(int green, int orange, int red, int buzzer)
 {
     gpio_set_level(PIN_LED_GREEN, green);
@@ -89,18 +157,24 @@ void display_task(void *arg)
     ESP_ERROR_CHECK(gpio_config(&out));
     leds_set(0, 0, 0, 0);
     ESP_LOGI(TAG, "demarree (coeur %d, priorite %d)", xPortGetCoreID(), uxTaskPriorityGet(NULL));
-    oled_test();   /* TEST TEMPORAIRE OLED : a supprimer */
+    bool oled_ok = oled_init();
 
     bool blink = false;
+    uint32_t cycles = 0;
     TickType_t last = xTaskGetTickCount();
 
     while (1) {
         blink = !blink;
-        switch (app_state_get()) {
+        machine_state_t st = app_state_get();
+        switch (st) {
         case STATE_ARRET:   leds_set(0, 0, blink, 0); break;
         case STATE_NORMAL:  leds_set(1, 0, 0, 0);     break;
         case STATE_DEGRADE: leds_set(0, 1, 0, 0);     break;
         case STATE_ALARME:  leds_set(0, 0, 1, 1);     break;
+        }
+        if (oled_ok && ++cycles % OLED_EVERY == 0) {
+            oled_render(st);
+            oled_flush();
         }
         vTaskDelayUntil(&last, pdMS_TO_TICKS(DISPLAY_TASK_MS));
     }

@@ -6,7 +6,9 @@
  *                    et test des paliers pour relever la caracteristique du moteur (T2.1, T2.2).
  * Etape 2.2       : servo SG90 (LEDC 50 Hz, 14 bits, 2e timer) et ventilateur tout-ou-rien
  *                    avec hysteresis 35 / 32 C (T2.3, T2.4).
- * A ajouter       : PID avec anti-windup (2.3-2.4), limite a 50 % en DEGRADE (2.7).
+ * Etape 2.3       : PID (components/pid) avec saut de la zone morte, test d'echelons T2.5
+ *                    active par PID_TEST, lignes CSV "PID;..." pour tracer les courbes.
+ * A ajouter       : reglage du PID (2.4) avec anti-windup (2.3-2.4), limite a 50 % en DEGRADE (2.7).
  */
 #include <math.h>
 #include "freertos/FreeRTOS.h"
@@ -15,6 +17,7 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 
+#include "pid.h"
 #include "config.h"
 #include "app_state.h"
 #include "shared.h"
@@ -35,7 +38,13 @@ static const char *TAG = "control";
 #define MOTOR_CH_A        LEDC_CHANNEL_0          /* AIN1 */
 #define MOTOR_CH_B        LEDC_CHANNEL_1          /* AIN2 */
 
-static float s_duty;   /* derniere commande appliquee, de -1 a +1 */
+/* Lues par display_task sur l'autre coeur : un float de 32 bits se lit et s'ecrit
+ * en une seule instruction sur l'ESP32-S3, pas besoin de verrou pour un affichage. */
+static volatile float s_duty;         /* derniere commande appliquee, de -1 a +1 */
+static volatile float s_setpoint_rpm; /* consigne de vitesse en cours */
+
+float control_get_duty(void)         { return s_duty; }
+float control_get_setpoint_rpm(void) { return s_setpoint_rpm; }
 
 static esp_err_t motor_init(void)
 {
@@ -120,6 +129,7 @@ static esp_err_t servo_init(void)
 }
 
 /* angle de 0 a 180 deg -> largeur d'impulsion -> valeur LEDC */
+__attribute__((unused))   /* utilise par SERVO_TEST et, plus tard, par le tri des pieces */
 static void servo_set_angle(float deg)
 {
     if (deg < 0.0f)   deg = 0.0f;
@@ -136,7 +146,9 @@ static void servo_set_angle(float deg)
  * on garde l'etat precedent : pas de claquements autour d'un seuil unique.
  * Temperature invalide (NAN, sonde debranchee) -> ventilateur en marche :
  * en cas de doute, on choisit l'etat le plus sur. */
-static bool s_fan_on;
+static volatile bool s_fan_on;
+
+bool control_get_fan_on(void) { return s_fan_on; }
 
 static esp_err_t fan_init(void)
 {
@@ -192,14 +204,59 @@ static const float s_steps[] = { 0.0f, 0.50f, 0.55f, 0.60f, 0.65f, 0.70f, 0.75f,
 #define N_STEPS (sizeof(s_steps) / sizeof(s_steps[0]))
 #endif
 
+/* ===== Regulation de vitesse (PID) =====
+ * Le PID sort un effort u de 0 a 1. On saute la zone morte mesuree en 2.1 :
+ * duty = MOTOR_DUTY_MIN + u * (1 - MOTOR_DUTY_MIN). Sans ce decalage, le PID
+ * passerait du temps a monter de 0 a 70 % sans effet (l'integrale gonflerait),
+ * puis le moteur partirait d'un coup avec un gros depassement. */
+static pid_ctrl_t s_pid;
+
+static float effort_to_duty(float u)
+{
+    return u > 0.0f ? MOTOR_DUTY_MIN + u * (1.0f - MOTOR_DUTY_MIN) : 0.0f;
+}
+
+#if PID_TEST
+/* T2.5 : echelon 0 -> consigne, puis descente a 2/3 de la consigne, puis arret. */
+typedef struct { float sp_rpm; uint32_t ms; } pid_seg_t;
+static const pid_seg_t s_segs[] = {
+    { SPEED_SETPOINT_RPM,               8000 },
+    { SPEED_SETPOINT_RPM * 2.0f / 3.0f, 5000 },
+    { 0.0f,                             2000 },
+};
+#define N_SEGS (sizeof(s_segs) / sizeof(s_segs[0]))
+
+/* mesures de performance d'un segment */
+typedef struct {
+    int t10_ms, t90_ms;        /* 1er passage a 10 % et 90 % de l'echelon */
+    float max_rpm;
+    float err_sum; int err_n;  /* erreur moyenne sur les 2 dernieres secondes */
+} pid_stats_t;
+#endif
+
 void control_task(void *arg)
 {
     ESP_ERROR_CHECK(motor_init());
     motor_set(0.0f);
     ESP_ERROR_CHECK(servo_init());
     ESP_ERROR_CHECK(fan_init());
+    pid_init(&s_pid, PID_KP, PID_KI, PID_KD, 0.0f, 1.0f);
     ESP_LOGI(TAG, "demarree (coeur %d, priorite %d), PWM %d Hz, 10 bits",
              xPortGetCoreID(), uxTaskPriorityGet(NULL), MOTOR_PWM_FREQ_HZ);
+
+#if PID_TEST && !MOTOR_TEST_STEPS
+    int seg = -1;                           /* -1 : test pas encore commence */
+    uint32_t seg_cycles = 0;
+    pid_stats_t stats = { -1, -1, 0.0f, 0.0f, 0 };
+    vTaskDelay(pdMS_TO_TICKS(3000));
+    if (app_state_request(STATE_NORMAL, "test 2.5 : echelons PID")) {
+        seg = 0;
+        pid_reset(&s_pid);
+        ESP_LOGW(TAG, "TEST PID : Kp=%.4f Ki=%.4f Kd=%.4f, consigne %.0f puis %.0f tr/min",
+                 PID_KP, PID_KI, PID_KD, s_segs[0].sp_rpm, s_segs[1].sp_rpm);
+        ESP_LOGI(TAG, "PID;t_ms;consigne;mesure;u;duty;mA");
+    }
+#endif
 
 #if MOTOR_TEST_STEPS
     int step = -1;                          /* -1 : test pas encore commence */
@@ -221,7 +278,69 @@ void control_task(void *arg)
         machine_state_t st = app_state_get();
         bool motor_allowed = (st == STATE_NORMAL || st == STATE_DEGRADE);
 
+        sensor_data_t d;
+        bool have_data = sensor_data_get(&d);
+
         float cmd = 0.0f;
+#if PID_TEST && !MOTOR_TEST_STEPS
+        if (seg >= 0 && seg < (int)N_SEGS) {
+            if (!motor_allowed || !have_data) {
+                ESP_LOGW(TAG, "TEST PID abandonne : etat %s", app_state_name(st));
+                seg = N_SEGS;
+                s_setpoint_rpm = 0.0f;
+                pid_reset(&s_pid);
+            } else {
+                const float dt = CONTROL_TASK_MS / 1000.0f;
+                float sp = s_segs[seg].sp_rpm;
+                s_setpoint_rpm = sp;
+                float u = 0.0f;
+                if (sp > 0.0f) {
+                    u = pid_update(&s_pid, sp, d.rpm, dt);
+                } else {
+                    pid_reset(&s_pid);          /* consigne nulle : on vide l'integrale */
+                }
+                cmd = effort_to_duty(u);
+                seg_cycles++;
+                int t_ms = (int)(seg_cycles * CONTROL_TASK_MS);
+
+                if (seg_cycles % 2 == 0) {       /* une ligne CSV toutes les 100 ms */
+                    ESP_LOGI(TAG, "PID;%d;%.0f;%.1f;%.3f;%.3f;%.1f",
+                             (int)(cycles * CONTROL_TASK_MS), sp, d.rpm, u, cmd, d.current_ma);
+                }
+
+                /* performances du 1er echelon (0 -> consigne) */
+                if (seg == 0) {
+                    if (stats.t10_ms < 0 && d.rpm >= 0.1f * sp) stats.t10_ms = t_ms;
+                    if (stats.t90_ms < 0 && d.rpm >= 0.9f * sp) stats.t90_ms = t_ms;
+                    if (d.rpm > stats.max_rpm) stats.max_rpm = d.rpm;
+                    if (t_ms > (int)s_segs[0].ms - 2000) {
+                        stats.err_sum += fabsf(sp - d.rpm);
+                        stats.err_n++;
+                    }
+                }
+
+                if (t_ms >= (int)s_segs[seg].ms) {   /* fin du segment */
+                    if (seg == 0) {
+                        float sp0 = s_segs[0].sp_rpm;
+                        float over = 100.0f * (stats.max_rpm - sp0) / sp0;
+                        float err = stats.err_n ? 100.0f * stats.err_sum / stats.err_n / sp0 : 0.0f;
+                        ESP_LOGW(TAG, "T2.5 : montee 10-90 %% = %d ms | depassement = %.1f %% | "
+                                 "erreur finale = %.1f %%  (objectifs < 1000 ms, < 10 %%, < 3 %%)",
+                                 (stats.t10_ms >= 0 && stats.t90_ms >= 0) ? stats.t90_ms - stats.t10_ms : -1,
+                                 over < 0 ? 0.0f : over, err);
+                    }
+                    seg++;
+                    seg_cycles = 0;
+                    if (seg == (int)N_SEGS) {
+                        cmd = 0.0f;
+                        s_setpoint_rpm = 0.0f;
+                        app_state_request(STATE_ARRET, "fin du test PID");
+                        ESP_LOGW(TAG, "TEST PID termine");
+                    }
+                }
+            }
+        }
+#endif
 #if MOTOR_TEST_STEPS
         if (step >= 0 && step < (int)N_STEPS) {
             if (!motor_allowed) {
@@ -251,8 +370,6 @@ void control_task(void *arg)
          * meme si le relais est deja ouvert (double barriere). */
         motor_set(motor_allowed ? cmd : 0.0f);
 
-        sensor_data_t d;
-        bool have_data = sensor_data_get(&d);
         if (have_data) {
             fan_update(d.temp_c);
         }

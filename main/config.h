@@ -23,7 +23,8 @@
 #define PIN_ENCODER        GPIO_NUM_11   /* HC-020K sur l'axe du rouleau, alimente en 3,3 V */
 #define ENCODER_SLOTS      20            /* fentes du disque = impulsions par tour */
 #define ROLLER_DIAMETER_MM 0.0f          /* A MESURER : 0 = vitesse du tapis non calculee */
-#define PIN_INA_ALERT      GPIO_NUM_21   /* INA226 ALERT, actif bas              */
+#define PIN_INA_ALERT      GPIO_NUM_21   /* INA226 ALERT : NON CABLE (choix du 12 dec.) ;
+                                            surintensite detectee par lecture du courant */
 
 /* ---- Moteur (DRV8833) ---- */
 #define PIN_MOTOR_A        GPIO_NUM_4    /* AIN1, PWM 20 kHz */
@@ -32,6 +33,16 @@
  * Le defaut du pont est detecte indirectement (surintensite INA226, moteur bloque). */
 #define MOTOR_PWM_FREQ_HZ  20000
 #define MOTOR_TEST_STEPS   0             /* 1 = test 2.1 des paliers au demarrage, 0 = normal */
+/* Zone morte mesuree en 2.1 : rien sous 70 %, demarrage entre 70 et 75 %, ~300 tr/min a 100 %.
+ * Le PID sort un effort u de 0 a 1, converti en duty = MOTOR_DUTY_MIN + u * (1 - MOTOR_DUTY_MIN). */
+#define MOTOR_DUTY_MIN     0.70f
+
+/* ---- Regulation de vitesse (PID, etapes 2.3-2.4) ---- */
+#define PID_TEST           1             /* 1 = echelons de consigne au demarrage (T2.5), 0 = normal */
+#define SPEED_SETPOINT_RPM 180.0f        /* 60 % de la vitesse max (~300 tr/min) */
+#define PID_KP             0.004f        /* effort par tr/min d'erreur */
+#define PID_KI             0.0f          /* effort par (tr/min x s) */
+#define PID_KD             0.0f
 
 /* ---- Actionneurs ---- */
 #define PIN_RELAY          GPIO_NUM_7    /* coupure moteur, contact NO */
@@ -39,7 +50,7 @@
 #define PIN_SERVO          GPIO_NUM_6    /* SG90, signal orange ; + sur les piles */
 #define SERVO_MIN_US       500           /* impulsion pour 0 deg   */
 #define SERVO_MAX_US       2500          /* impulsion pour 180 deg */
-#define SERVO_TEST         1             /* 1 = balayage 0/90/180 deg (T2.3), 0 = normal */
+#define SERVO_TEST         0            /* 1 = balayage 0/90/180 deg (T2.3), 0 = normal */
 #define PIN_FAN            GPIO_NUM_16   /* module ventilateur L9110 : INA ; INB a GND */
 #define FAN_ON_C           35.0f         /* le ventilateur demarre a partir de ...  */
 #define FAN_OFF_C          32.0f         /* ... et ne s'arrete qu'en dessous de (hysteresis) */
