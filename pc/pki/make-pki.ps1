@@ -34,11 +34,16 @@ function New-EcKey([string]$file) {
 }
 
 # Signe une demande par la CA, avec un fichier d'extensions X.509 v3.
+# Debut de validite fixe au 1er dec. 2026 : sans SNTP, l'ESP32 regle son horloge sur l'heure
+# de compilation du firmware ; un server.crt re-emis apres cette date (jour de la demo) serait
+# sinon juge "pas encore valide". -not_before / -not_after : OpenSSL 3.4 ou plus.
+$NotBefore = "20261201000000Z"
 function New-SignedCert([string]$name, [string]$cn, [string]$extText, [int]$days) {
     Invoke-OpenSSL req -new -key "$name.key" -subj "/CN=$cn" -out "$name.csr"
     Set-Content -Path "$name.ext" -Value $extText -Encoding Ascii
+    $notAfter = (Get-Date).ToUniversalTime().AddDays($days).ToString("yyyyMMddHHmmss") + "Z"
     Invoke-OpenSSL x509 -req -in "$name.csr" -CA ca.crt -CAkey ca.key -CAcreateserial `
-        -days $days -sha256 -extfile "$name.ext" -out "$name.crt"
+        -not_before $NotBefore -not_after $notAfter -sha256 -extfile "$name.ext" -out "$name.crt"
 }
 
 # --- 1. Autorite de certification -------------------------------------------------------

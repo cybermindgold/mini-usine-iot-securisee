@@ -2,15 +2,18 @@
  * net_task : communication (fiche, BF6, BF7 et section 7).
  * Coeur 0, priorite 8.
  *
- * Lot 3 (EN CLAIR, port 1883) : Wi-Fi station, heure SNTP, client MQTT.
+ * Lot 3 : Wi-Fi station, heure SNTP, client MQTT.
+ * Lot 4 (etape 4.4) : MQTT en TLS mutuel (mqtts, port 8883). L'ESP32 verifie le broker avec
+ * ca.crt et se presente avec device.crt / device.key (CN = DEVICE_ID, utilise par l'ACL).
+ * Aucun repli en clair : une URI mqtt:// est refusee.
  *   usine/<id>/telemetry  ESP32 -> PC  QoS 0          mesures, 1 par seconde
  *   usine/<id>/state      ESP32 -> PC  QoS 1, retenu  etat de la machine et raison
  *   usine/<id>/alarm      ESP32 -> PC  QoS 1          passage en ALARME
  *   usine/<id>/status     LWT / ESP32  QoS 1, retenu  online / offline
  *   usine/<id>/cmd        PC -> ESP32  QoS 1          {"cmd":"start"|"stop"} ou
  *                                                      {"cmd":"setpoint","value":150}
- * Les commandes ne sont PAS authentifiees : c'est la faille que le lot 4 ferme
- * (mTLS sur 8883, HMAC-SHA256 et compteur anti-rejeu).
+ * mTLS authentifie la CONNEXION ; les commandes elles-memes seront signees a l'etape 4.6
+ * (HMAC-SHA256 et compteur anti-rejeu).
  *
  * Regle : net_task ne touche jamais au moteur ni au relais. Elle valide le format des
  * commandes puis les depose dans la file de control_task, qui decide.
@@ -27,6 +30,7 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "esp_system.h"
+#include "esp_heap_caps.h"
 
 #include "config.h"
 #include "app_state.h"
@@ -72,11 +76,23 @@ void net_task(void *arg)
 
 #define TOPIC(t)  "usine/" DEVICE_ID "/" t    /* concatenation a la compilation */
 
+/* Certificats integres par EMBED_TXTFILES (main/CMakeLists.txt), termines par '\0'. */
+extern const char ca_crt_start[]     asm("_binary_ca_crt_start");
+extern const char device_crt_start[] asm("_binary_device_crt_start");
+extern const char device_key_start[] asm("_binary_device_key_start");
+
+/* Plancher de l'horloge si SNTP ne repond pas (reseau sans Internet le jour de la demo) :
+ * l'heure de compilation. Elle est posterieure a la creation des certificats, donc ils
+ * sont juges valides ; sinon l'ESP32 se croirait en 1970 et les jugerait "pas encore
+ * valides". Les horodatages publies restent a 0 tant que SNTP n'a pas repondu. */
+#define SNTP_TRIES  3
+
 #define WIFI_OK_BIT BIT0
 static EventGroupHandle_t       s_net_events;
 static esp_mqtt_client_handle_t s_mqtt;
 static volatile bool            s_mqtt_ok;
-static bool                     s_time_ok;
+static volatile bool            s_time_ok;    /* vraie heure SNTP connue */
+static int64_t                  s_connect_t0; /* T4.5 : debut de la tentative en cours (us) */
 
 /* ===== Wi-Fi (etape 3.3) =====
  * ESP-IDF signale chaque etape par un evenement ; ce gestionnaire y repond.
@@ -130,32 +146,71 @@ static void wifi_start(void)
     ESP_LOGI(TAG, "Wi-Fi : connexion a « %s »...", WIFI_SSID);
 }
 
-/* ===== Heure (etape 3.4) ===== */
-static void time_sync(void)
+/* ===== Heure (etape 3.4, indispensable au TLS du lot 4) ===== */
+static void log_time(const char *what)
 {
-    esp_sntp_config_t cfg = ESP_NETIF_SNTP_DEFAULT_CONFIG("pool.ntp.org");
-    esp_netif_sntp_init(&cfg);
-    setenv("TZ", "CET-1CEST,M3.5.0,M10.5.0/3", 1);   /* heure de Paris, ete / hiver */
-    tzset();
-    if (esp_netif_sntp_sync_wait(pdMS_TO_TICKS(10000)) == ESP_OK) {
+    time_t now = time(NULL);
+    struct tm tm;
+    localtime_r(&now, &tm);
+    char buf[32];
+    strftime(buf, sizeof(buf), "%d/%m/%Y %H:%M:%S", &tm);
+    ESP_LOGW(TAG, "%s %s", what, buf);
+}
+
+/* Appele par SNTP a chaque synchronisation, y compris tardive (Internet revenu). */
+static void sntp_synced(struct timeval *tv)
+{
+    if (!s_time_ok) {
         s_time_ok = true;
-        time_t now = time(NULL);
-        struct tm tm;
-        localtime_r(&now, &tm);
-        char buf[32];
-        strftime(buf, sizeof(buf), "%d/%m/%Y %H:%M:%S", &tm);
-        ESP_LOGW(TAG, "T3.3 : heure SNTP %s", buf);
-    } else {
-        ESP_LOGW(TAG, "SNTP : pas de reponse en 10 s, horodatage a 0 en attendant");
+        log_time("T3.3 : heure SNTP");
     }
 }
 
-/* Horodatage en millisecondes depuis 1970 (0 tant que l'heure n'est pas connue). */
+/* Heure de compilation (__DATE__ "Dec 13 2026", __TIME__ "18:30:00", heure locale du PC). */
+static time_t build_time(void)
+{
+    static const char months[] = "JanFebMarAprMayJunJulAugSepOctNovDec";
+    char mon[4] = { 0 };
+    struct tm tm = { 0 };
+    sscanf(__DATE__, "%3s %d %d", mon, &tm.tm_mday, &tm.tm_year);
+    sscanf(__TIME__, "%d:%d:%d", &tm.tm_hour, &tm.tm_min, &tm.tm_sec);
+    const char *p = strstr(months, mon);
+    tm.tm_mon = p ? (int)(p - months) / 3 : 0;
+    tm.tm_year -= 1900;
+    tm.tm_isdst = -1;
+    return mktime(&tm);
+}
+
+static void time_sync(void)
+{
+    setenv("TZ", "CET-1CEST,M3.5.0,M10.5.0/3", 1);   /* heure de Paris, ete / hiver */
+    tzset();
+    esp_sntp_config_t cfg = ESP_NETIF_SNTP_DEFAULT_CONFIG("pool.ntp.org");
+    cfg.sync_cb = sntp_synced;
+    esp_netif_sntp_init(&cfg);              /* continue de se resynchroniser ensuite */
+
+    for (int i = 0; i < SNTP_TRIES && !s_time_ok; i++) {
+        if (esp_netif_sntp_sync_wait(pdMS_TO_TICKS(10000)) == ESP_OK) {
+            sntp_synced(NULL);
+        } else {
+            ESP_LOGW(TAG, "SNTP : pas de reponse (essai %d/%d)", i + 1, SNTP_TRIES);
+        }
+    }
+    if (!s_time_ok) {
+        struct timeval tv = { .tv_sec = build_time() };
+        if (time(NULL) < tv.tv_sec) {
+            settimeofday(&tv, NULL);
+        }
+        log_time("SNTP indisponible : horloge reglee sur l'heure de compilation");
+    }
+}
+
+/* Horodatage en millisecondes depuis 1970 (0 tant que la vraie heure n'est pas connue). */
 static int64_t now_ms(void)
 {
     struct timeval tv;
     gettimeofday(&tv, NULL);
-    return (s_time_ok || tv.tv_sec > 1700000000) ? (int64_t)tv.tv_sec * 1000 + tv.tv_usec / 1000 : 0;
+    return s_time_ok ? (int64_t)tv.tv_sec * 1000 + tv.tv_usec / 1000 : 0;
 }
 
 /* ===== Publications (etape 3.6) ===== */
@@ -265,10 +320,14 @@ static void mqtt_event_handler(void *arg, esp_event_base_t base, int32_t id, voi
 {
     esp_mqtt_event_handle_t ev = data;
     switch ((esp_mqtt_event_id_t)id) {
+    case MQTT_EVENT_BEFORE_CONNECT:
+        s_connect_t0 = esp_timer_get_time();       /* chaque tentative (re)demarre le chrono */
+        break;
     case MQTT_EVENT_CONNECTED:
         s_mqtt_ok = true;
         s_status = 2;
-        ESP_LOGW(TAG, "MQTT connecte a %s", MQTT_URI);
+        ESP_LOGW(TAG, "T4.3/T4.5 : MQTT connecte en mTLS a %s en %lld ms (TCP + TLS + CONNECT)",
+                 MQTT_URI, (long long)((esp_timer_get_time() - s_connect_t0) / 1000));
         esp_mqtt_client_publish(s_mqtt, TOPIC("status"), "online", 0, 1, 1);
         publish_state(app_state_get(), app_state_get(), "connexion MQTT");
         esp_mqtt_client_subscribe(s_mqtt, TOPIC("cmd"), 1);
@@ -283,6 +342,18 @@ static void mqtt_event_handler(void *arg, esp_event_base_t base, int32_t id, voi
     case MQTT_EVENT_DATA:
         handle_cmd(ev->data, ev->data_len);
         break;
+    case MQTT_EVENT_ERROR:
+        /* Diagnostic TLS : certificat refuse (IP hors SAN, CA inconnue, dates), memoire... */
+        if (ev->error_handle->error_type == MQTT_ERROR_TYPE_TCP_TRANSPORT) {
+            ESP_LOGE(TAG, "TLS/TCP : esp-tls 0x%x, Mbed TLS -0x%x, verification certificat 0x%x",
+                     ev->error_handle->esp_tls_last_esp_err,
+                     -ev->error_handle->esp_tls_stack_err,
+                     ev->error_handle->esp_tls_cert_verify_flags);
+        } else if (ev->error_handle->error_type == MQTT_ERROR_TYPE_CONNECTION_REFUSED) {
+            ESP_LOGE(TAG, "MQTT : connexion refusee par le broker (code %d)",
+                     ev->error_handle->connect_return_code);
+        }
+        break;
     default:
         break;
     }
@@ -290,8 +361,19 @@ static void mqtt_event_handler(void *arg, esp_event_base_t base, int32_t id, voi
 
 static void mqtt_start(void)
 {
+    /* Pas de repli en clair : une erreur de configuration ne doit pas desactiver la securite. */
+    if (strncmp(MQTT_URI, "mqtts://", 8) != 0) {
+        ESP_LOGE(TAG, "MQTT_URI doit commencer par mqtts:// (lot 4) : connexion refusee");
+        return;
+    }
     esp_mqtt_client_config_t cfg = {
         .broker.address.uri = MQTT_URI,
+        /* Le broker est authentifie par Usine-CA ; esp-tls verifie aussi que l'IP de
+         * l'URI figure dans le SAN de son certificat. */
+        .broker.verification.certificate = ca_crt_start,
+        /* Identite de l'ESP32 presentee au broker (mTLS). */
+        .credentials.authentication.certificate = device_crt_start,
+        .credentials.authentication.key = device_key_start,
         .credentials.client_id = DEVICE_ID,
         .session.keepalive = 8,   /* T3.6 : LWT apres 1,5 x 8 = 12 s (+ ~1 s broker) < 15 s ;
                                      10 s donnait 15,6 et 16,0 s mesures le 13 dec. */
@@ -303,6 +385,10 @@ static void mqtt_start(void)
         },
     };
     s_mqtt = esp_mqtt_client_init(&cfg);
+    if (s_mqtt == NULL) {
+        ESP_LOGE(TAG, "esp_mqtt_client_init a echoue (configuration TLS ?)");
+        return;
+    }
     esp_mqtt_client_register_event(s_mqtt, ESP_EVENT_ANY_ID, mqtt_event_handler, NULL);
     esp_mqtt_client_start(s_mqtt);
 }
@@ -332,7 +418,12 @@ void net_task(void *arg)
             publish_telemetry();
         }
         if (ticks % 600 == 0) {                       /* T3.13 : fuite memoire ? */
-            ESP_LOGI(TAG, "T3.13 : tas libre %lu octets", (unsigned long)esp_get_free_heap_size());
+            /* Le total inclut les 8 Mo de PSRAM : la RAM interne seule et le minimum atteint
+             * depuis le demarrage montrent mieux une fuite ou le cout du TLS (~40 Ko). */
+            ESP_LOGI(TAG, "T3.13 : tas libre %lu octets (RAM interne %u, minimum atteint %lu)",
+                     (unsigned long)esp_get_free_heap_size(),
+                     (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+                     (unsigned long)esp_get_minimum_free_heap_size());
         }
     }
 }

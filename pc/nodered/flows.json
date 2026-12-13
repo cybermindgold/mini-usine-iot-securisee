@@ -9,19 +9,34 @@
     {
         "id": "cfg_broker",
         "type": "mqtt-broker",
-        "name": "Mosquitto local (1883, lot 3)",
+        "name": "Mosquitto mTLS (8883, lot 4)",
         "broker": "localhost",
-        "port": "1883",
+        "port": "8883",
         "clientid": "nodered-pc",
         "autoConnect": true,
-        "usetls": false,
+        "usetls": true,
         "protocolVersion": "4",
         "keepalive": "30",
         "cleansession": true,
         "autoUnsubscribe": true,
         "birthTopic": "",
         "closeTopic": "",
-        "willTopic": ""
+        "willTopic": "",
+        "tls": "cfg_tls"
+    },
+    {
+        "id": "cfg_tls",
+        "type": "tls-config",
+        "name": "mTLS nodered (Usine-CA)",
+        "cert": "D:/GCSE/GCSE2/S1/Technologies_IoT_architectes_protocoles_et_applications/Projet/pc/pki/nodered.crt",
+        "key": "D:/GCSE/GCSE2/S1/Technologies_IoT_architectes_protocoles_et_applications/Projet/pc/pki/nodered.key",
+        "ca": "D:/GCSE/GCSE2/S1/Technologies_IoT_architectes_protocoles_et_applications/Projet/pc/pki/ca.crt",
+        "certname": "",
+        "keyname": "",
+        "caname": "",
+        "servername": "localhost",
+        "verifyservercert": true,
+        "alpnprotocol": ""
     },
     {
         "id": "cfg_influx",
