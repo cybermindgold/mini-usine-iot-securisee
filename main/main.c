@@ -40,6 +40,7 @@ void app_main(void)
     /* Bus I2C partage : cree avant les taches qui l'utilisent.
      * ESP_ERROR_CHECK est permis ici (initialisation), jamais dans une boucle. */
     ESP_ERROR_CHECK(shared_init());
+    control_cmd_init();   /* file des commandes reseau -> control_task */
 
     /* La tache de securite part en premier : elle ouvre le relais. */
     start_task(safety_task,  "safety",  SAFETY_TASK_STACK,  SAFETY_TASK_PRIO,  SAFETY_TASK_CORE);

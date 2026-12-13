@@ -290,11 +290,22 @@ static void temp_task(void *arg)
  * Compter les impulsions toutes les 20 ms ne marche pas (0 ou 1 impulsion par fenetre).
  * On CHRONOMETRE donc le temps entre deux fentes (interruption + esp_timer, precision 1 us)
  * et on fait la moyenne sur un tour complet (gomme les defauts de decoupe du disque). */
-#define ENC_MIN_PERIOD_US  500       /* < 500 us entre fentes = rebond du comparateur, ignore */
-#define ENC_TIMEOUT_US     1000000   /* plus de fente depuis 1 s : rouleau considere a l'arret */
+/* Filtre anti-parasites. Le moteur ne depasse pas ~350 tr/min, soit ~8,6 ms entre fentes.
+ * Le 13 dec., rouleau IMMOBILE, on a lu 800 a 1500 tr/min : quand le bord d'une fente
+ * s'arrete dans le faisceau, le comparateur LM393 du HC-020K (sans hysteresis) oscille
+ * et envoie des fronts toutes les 2 a 4 ms. Le PID croyait alors le tapis trop rapide
+ * et coupait le moteur.
+ * Deux regles :
+ *  1. un ecart de moins de 5 ms (= plus de 600 tr/min) n'est pas une vraie fente ;
+ *  2. l'ecart se mesure depuis le DERNIER front recu, parasite compris. Une oscillation
+ *     continue ne produit donc jamais d'ecart valide, alors qu'en ne comptant que les
+ *     fronts valides, elle en produirait un toutes les ~5 ms (fausse vitesse ~600 tr/min). */
+#define ENC_MIN_PERIOD_US  5000
+#define ENC_TIMEOUT_US     1000000   /* plus de fente valide depuis 1 s : rouleau a l'arret */
 
 static portMUX_TYPE s_enc_mux = portMUX_INITIALIZER_UNLOCKED;
-static int64_t  s_enc_last_us;                  /* heure du dernier front valide */
+static int64_t  s_enc_edge_us;                  /* heure du dernier front, parasite compris */
+static int64_t  s_enc_last_us;                  /* heure du dernier front VALIDE */
 static uint32_t s_enc_periods[ENCODER_SLOTS];   /* les 20 dernieres periodes (tampon circulaire) */
 static int      s_enc_idx, s_enc_count;
 
@@ -304,9 +315,10 @@ static void IRAM_ATTR encoder_isr(void *arg)
 {
     int64_t now = esp_timer_get_time();
     portENTER_CRITICAL_ISR(&s_enc_mux);
-    int64_t dt = now - s_enc_last_us;
-    if (dt >= ENC_MIN_PERIOD_US) {
-        if (dt <= ENC_TIMEOUT_US) {
+    int64_t dt = now - s_enc_edge_us;
+    s_enc_edge_us = now;                 /* regle 2 : tout front relance le chronometre */
+    if (dt >= ENC_MIN_PERIOD_US) {       /* regle 1 */
+        if (now - s_enc_last_us <= ENC_TIMEOUT_US) {
             s_enc_periods[s_enc_idx] = (uint32_t)dt;
             s_enc_idx = (s_enc_idx + 1) % ENCODER_SLOTS;
             if (s_enc_count < ENCODER_SLOTS) {
@@ -319,7 +331,6 @@ static void IRAM_ATTR encoder_isr(void *arg)
     }
     portEXIT_CRITICAL_ISR(&s_enc_mux);
 }
-
 static esp_err_t encoder_init(void)
 {
     const gpio_config_t in = {

@@ -8,7 +8,9 @@
  *                    avec hysteresis 35 / 32 C (T2.3, T2.4).
  * Etape 2.3       : PID (components/pid) avec saut de la zone morte, test d'echelons T2.5
  *                    active par PID_TEST, lignes CSV "PID;..." pour tracer les courbes.
- * A ajouter       : reglage du PID (2.4) avec anti-windup (2.3-2.4), limite a 50 % en DEGRADE (2.7).
+ * Fonctionnement normal (PID_TEST 0) : regulation a SPEED_SETPOINT_RPM en NORMAL,
+ *                    limitee a DEGRADE_MAX_RPM en DEGRADE (2.7).
+ * A ajouter       : reglage du PID (2.4, ajout de Ki), demarrage a distance (lot 3).
  */
 #include <math.h>
 #include "freertos/FreeRTOS.h"
@@ -211,6 +213,52 @@ static const float s_steps[] = { 0.0f, 0.50f, 0.55f, 0.60f, 0.65f, 0.70f, 0.75f,
  * puis le moteur partirait d'un coup avec un gros depassement. */
 static pid_ctrl_t s_pid;
 
+/* ===== Commandes reseau (lot 3, etape 3.7) ===== */
+static QueueHandle_t s_cmd_q;
+static float s_target_rpm = SPEED_SETPOINT_RPM;   /* consigne demandee (MQTT) */
+
+void control_cmd_init(void)
+{
+    s_cmd_q = xQueueCreate(4, sizeof(ctrl_cmd_t));
+}
+
+bool control_post_cmd(const ctrl_cmd_t *c)
+{
+    return s_cmd_q && xQueueSend(s_cmd_q, c, 0) == pdTRUE;
+}
+
+/* Applique les commandes en attente. Les regles de securite sont ICI, pas dans
+ * net_task : c'est la tache de commande qui decide, le reseau ne fait que transmettre. */
+__attribute__((unused))   /* inutilisee quand un test (PID_TEST...) est actif */
+static void handle_commands(machine_state_t st)
+{
+    ctrl_cmd_t c;
+    while (s_cmd_q && xQueueReceive(s_cmd_q, &c, 0) == pdTRUE) {
+        switch (c.type) {
+        case CMD_STOP:   /* toujours accepte : arreter n'est jamais dangereux */
+            app_state_request(STATE_ARRET, "commande stop (MQTT)");
+            break;
+        case CMD_START:
+            if (st == STATE_ALARME) {
+                ESP_LOGW(TAG, "commande start REFUSEE : ALARME (acquittement local obligatoire)");
+            } else if (st == STATE_DEGRADE) {
+                ESP_LOGW(TAG, "commande start refusee : mode DEGRADE");
+            } else {
+                app_state_request(STATE_NORMAL, "commande start (MQTT)");
+            }
+            break;
+        case CMD_SETPOINT:
+            if (st == STATE_DEGRADE) {
+                ESP_LOGW(TAG, "consigne refusee : mode DEGRADE");
+            } else {
+                s_target_rpm = c.value;
+                ESP_LOGW(TAG, "nouvelle consigne : %.0f tr/min (MQTT)", c.value);
+            }
+            break;
+        }
+    }
+}
+
 static float effort_to_duty(float u)
 {
     return u > 0.0f ? MOTOR_DUTY_MIN + u * (1.0f - MOTOR_DUTY_MIN) : 0.0f;
@@ -258,6 +306,14 @@ void control_task(void *arg)
     }
 #endif
 
+#if !PID_TEST && !MOTOR_TEST_STEPS && AUTO_START
+    /* Secours sans reseau : demarrage automatique 3 s apres la mise sous tension.
+     * Normalement AUTO_START = 0 : on demarre par {"cmd":"start"} sur MQTT.
+     * Apres une alarme, jamais de redemarrage automatique. */
+    vTaskDelay(pdMS_TO_TICKS(3000));        /* laisser finir la calibration du MPU6050 */
+    app_state_request(STATE_NORMAL, "demarrage automatique (AUTO_START)");
+#endif
+
 #if MOTOR_TEST_STEPS
     int step = -1;                          /* -1 : test pas encore commence */
     uint32_t step_cycles = 0;
@@ -282,6 +338,24 @@ void control_task(void *arg)
         bool have_data = sensor_data_get(&d);
 
         float cmd = 0.0f;
+#if !PID_TEST && !MOTOR_TEST_STEPS
+        handle_commands(st);
+        st = app_state_get();                  /* une commande a pu changer l'etat */
+        motor_allowed = (st == STATE_NORMAL || st == STATE_DEGRADE);
+
+        /* Regulation de vitesse : consigne pleine en NORMAL, limitee en DEGRADE (2.7). */
+        if (motor_allowed && have_data && s_target_rpm > 0.0f) {
+            float sp = s_target_rpm;
+            if (st == STATE_DEGRADE && sp > DEGRADE_MAX_RPM) {
+                sp = DEGRADE_MAX_RPM;
+            }
+            s_setpoint_rpm = sp;
+            cmd = effort_to_duty(pid_update(&s_pid, sp, d.rpm, CONTROL_TASK_MS / 1000.0f));
+        } else {
+            s_setpoint_rpm = 0.0f;
+            pid_reset(&s_pid);   /* a l'arret, on vide l'integrale : redemarrage propre */
+        }
+#endif
 #if PID_TEST && !MOTOR_TEST_STEPS
         if (seg >= 0 && seg < (int)N_SEGS) {
             if (!motor_allowed || !have_data) {

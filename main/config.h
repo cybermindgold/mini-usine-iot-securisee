@@ -38,11 +38,27 @@
 #define MOTOR_DUTY_MIN     0.70f
 
 /* ---- Regulation de vitesse (PID, etapes 2.3-2.4) ---- */
-#define PID_TEST           1             /* 1 = echelons de consigne au demarrage (T2.5), 0 = normal */
+#define PID_TEST           0             /* 1 = echelons de consigne au demarrage (T2.5), 0 = normal */
 #define SPEED_SETPOINT_RPM 180.0f        /* 60 % de la vitesse max (~300 tr/min) */
+#define DEGRADE_MAX_RPM    150.0f        /* mode DEGRADE : 50 % de la vitesse max */
+#define MAX_RPM            300.0f        /* vitesse max mesuree en 2.1 : consignes MQTT de 0 a MAX_RPM */
+#define AUTO_START         0             /* 1 = demarrage auto 3 s apres la mise sous tension
+                                            (secours sans reseau), 0 = par {"cmd":"start"} MQTT */
 #define PID_KP             0.004f        /* effort par tr/min d'erreur */
 #define PID_KI             0.0f          /* effort par (tr/min x s) */
 #define PID_KD             0.0f
+
+/* ---- Detection des defauts (etape 2.5, verifiee par safety_task toutes les 10 ms) ----
+ * Reperes mesures en 2.1 : ~160 mA a 100 % a vide, ~120 mA moteur cale a 70 % (piles faibles). */
+#define OVERCURRENT_MA     250.0f        /* courant moteur au-dela duquel ...           */
+#define OVERCURRENT_MS     200           /* ... pendant 200 ms (ignore l'appel au demarrage) */
+#define STALL_DUTY_MIN     0.75f         /* commande assez forte pour que le moteur tourne ... */
+#define STALL_MS           1000          /* ... mais 0 tr/min pendant 1 s : bloque ou capteur HS */
+#define OVERTEMP_C         60.0f         /* surchauffe moteur */
+#define SENSOR_STALE_MS    100           /* mesures plus vieilles que 100 ms : capteurs figes */
+#define UNDERVOLT_V        2.5f          /* relais ferme mais moins de 2,5 V sur le moteur ... */
+#define UNDERVOLT_MS       300           /* ... pendant 300 ms : alimentation absente.
+                                            (3,5 V declenchait au demarrage : 3,1 V mesures le 13 dec.) */
 
 /* ---- Actionneurs ---- */
 #define PIN_RELAY          GPIO_NUM_7    /* coupure moteur, contact NO */

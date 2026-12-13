@@ -3,10 +3,11 @@
  * Priorite maximale, coeur 1, periode 10 ms. Ne depend ni du reseau ni de l'IA.
  *
  * Deja en place : arret d'urgence (GPIO 15), acquittement (GPIO 18), relais,
- *                 mesure du temps de reaction de l'arret d'urgence (T2.7).
- * A ajouter     : surintensite INA226 (ALERT, GPIO 21), temperature > 60 C,
- *                 perte reseau > 30 s. (Pas de nFAULT : le module DRV8833 ne le sort pas.)
+ *                 mesure du temps de reaction de l'arret d'urgence (T2.7),
+ *                 defauts 2.5 (surintensite, moteur bloque, surchauffe, capteurs figes).
+ * A ajouter     : perte reseau > 30 s (lot 3). (Pas de nFAULT : le module DRV8833 ne le sort pas.)
  */
+#include <math.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "driver/gpio.h"
@@ -16,6 +17,7 @@
 
 #include "config.h"
 #include "app_state.h"
+#include "shared.h"
 #include "tasks.h"
 
 static const char *TAG = "safety";
@@ -66,6 +68,78 @@ static void safety_gpio_init(void)
     ESP_ERROR_CHECK(gpio_isr_handler_add(PIN_ESTOP, estop_isr, NULL));
 }
 
+/* Etape 2.5 : defauts detectes a partir des mesures (appelee toutes les 10 ms).
+ * Chaque defaut doit DURER un certain temps avant de declencher l'alarme : un pic
+ * isole (appel de courant au demarrage, mesure ratee) ne doit pas arreter l'usine.
+ * Les compteurs sont en nombre d'appels, donc en multiples de 10 ms. */
+#define TICKS(ms) ((ms) / SAFETY_TASK_MS)
+
+static void check_faults(machine_state_t st)
+{
+    static int over_i, stall, stale, ina_err, low_v;
+    bool running = (st == STATE_NORMAL || st == STATE_DEGRADE);
+
+    sensor_data_t d;
+    bool ok = sensor_data_get(&d);
+
+    /* Surchauffe : verifiee dans tous les etats (empeche aussi de redemarrer a chaud). */
+    if (ok && !isnan(d.temp_c) && d.temp_c > OVERTEMP_C) {
+        if (app_state_request(STATE_ALARME, "surchauffe moteur")) {
+            ESP_LOGE(TAG, "defaut : %.1f C > %.0f C", d.temp_c, OVERTEMP_C);
+        }
+    }
+    if (!running) {
+        over_i = stall = stale = ina_err = low_v = 0;   /* moteur coupe : rien d'autre a surveiller */
+        return;
+    }
+
+    /* Capteurs figes : sensor_task ne publie plus (tache bloquee, bus I2C coince...).
+     * Sans mesures fraiches, on ne peut plus surveiller le moteur : on l'arrete. */
+    int64_t age_ms = ok ? (esp_timer_get_time() - d.t_us) / 1000 : INT64_MAX;
+    stale = (age_ms > SENSOR_STALE_MS) ? stale + 1 : 0;
+    if (stale == 1) {   /* age deja > 100 ms : pas besoin d'attendre plus */
+        app_state_request(STATE_ALARME, "mesures perimees");
+        ESP_LOGE(TAG, "defaut : derniere mesure vieille de %lld ms", age_ms);
+        return;
+    }
+
+    /* INA226 muet : sans lui, la surintensite n'est plus surveillee. */
+    ina_err = (d.err & SENSOR_ERR_INA226) ? ina_err + 1 : 0;
+    if (ina_err == TICKS(SENSOR_STALE_MS)) {
+        app_state_request(STATE_ALARME, "INA226 ne repond plus");
+        return;
+    }
+
+    /* Sous-tension : relais ferme mais (presque) pas de tension cote moteur.
+     * Donne un diagnostic plus precis que « moteur bloque » quand les piles sont vides. */
+    low_v = (d.bus_v < UNDERVOLT_V) ? low_v + 1 : 0;
+    if (low_v == TICKS(UNDERVOLT_MS)) {
+        app_state_request(STATE_ALARME, "tension moteur trop basse (piles ?)");
+        ESP_LOGE(TAG, "defaut : %.2f V < %.1f V pendant %d ms", d.bus_v, UNDERVOLT_V, UNDERVOLT_MS);
+        return;
+    }
+
+    /* Surintensite (lecture logicielle du courant, le fil ALERT n'est pas cable). */
+    over_i = (fabsf(d.current_ma) > OVERCURRENT_MA) ? over_i + 1 : 0;
+    if (over_i == TICKS(OVERCURRENT_MS)) {
+        app_state_request(STATE_ALARME, "surintensite moteur");
+        ESP_LOGE(TAG, "defaut : %.0f mA > %.0f mA pendant %d ms",
+                 d.current_ma, OVERCURRENT_MA, OVERCURRENT_MS);
+        return;
+    }
+
+    /* Moteur bloque OU capteur de vitesse en panne : on commande assez fort pour
+     * tourner (hors zone morte), mais le HC-020K ne voit rien pendant 1 s.
+     * Couvre aussi un pont DRV8833 en panne (commande envoyee, moteur immobile). */
+    bool should_turn = fabsf(control_get_duty()) >= STALL_DUTY_MIN;
+    stall = (should_turn && d.rpm < 1.0f) ? stall + 1 : 0;
+    if (stall == TICKS(STALL_MS)) {
+        app_state_request(STATE_ALARME, "moteur bloque ou capteur de vitesse en panne");
+        ESP_LOGE(TAG, "defaut : commande %.0f %%, 0 tr/min, %.0f mA depuis %d ms",
+                 100.0f * control_get_duty(), d.current_ma, STALL_MS);
+    }
+}
+
 void safety_task(void *arg)
 {
     safety_gpio_init();
@@ -104,6 +178,8 @@ void safety_task(void *arg)
                 ESP_LOGI(TAG, "bouton acquittement appuye (pas d'alarme a acquitter)");
             }
         }
+
+        check_faults(app_state_get());
 
         machine_state_t s = app_state_get();
         relay_set(s == STATE_NORMAL || s == STATE_DEGRADE);

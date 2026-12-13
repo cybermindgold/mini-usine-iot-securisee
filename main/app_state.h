@@ -9,6 +9,9 @@
  *             Verrouille jusqu'a l'acquittement local (bouton).
  */
 #include <stdbool.h>
+#include <stdint.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
 
 typedef enum {
     STATE_ARRET = 0,
@@ -27,3 +30,14 @@ bool app_state_request(machine_state_t target, const char *reason);
 
 /* Acquittement local : ALARME -> ARRET. Renvoie true si l'alarme est levee. */
 bool app_state_acknowledge(void);
+
+/* Journal des changements d'etat (lot 3) : chaque transition est deposee dans une file,
+ * que net_task vide pour publier sur MQTT. Une file plutot qu'une lecture periodique :
+ * deux transitions rapprochees (ARRET -> NORMAL -> ALARME en 50 ms) ne sont pas perdues. */
+typedef struct {
+    machine_state_t from, to;
+    const char     *reason;    /* toujours une chaine constante (litterale) */
+    int64_t         t_us;      /* esp_timer_get_time() au moment du changement */
+} state_event_t;
+
+QueueHandle_t app_state_events(void);

@@ -135,7 +135,9 @@ static void oled_render(machine_state_t st)
         oled_line(5, false, "TEMP %4.1fC  VENT %s", d.temp_c, control_get_fan_on() ? "ON" : "OFF");
     }
     oled_line(6, false, d.err ? "ERREUR CAPTEUR 0X%X" : "IA : -- (LOT 5)", (unsigned)d.err);
-    oled_line(7, false, "RESEAU : -- (LOT 3)");
+    static const char *const net_txt[] = { "HORS LIGNE", "WI-FI OK, MQTT --", "WI-FI + MQTT OK" };
+    int ns = net_get_status();
+    oled_line(7, false, "RESEAU %s", net_txt[ns >= 0 && ns <= 2 ? ns : 0]);
 }
 
 /* ===== LED et buzzer ===== */
