@@ -663,17 +663,17 @@ return msg;
 - **A3 — Usurpation d'un capteur sans certificat valide.** `a3_spoof.py` tente (a) une connexion sans certificat, avec `mosquitto_pub` (outil de la fiche) puis paho-mqtt ; (b) avec un certificat `conv01` signé par une autre CA, créée exprès. En complément (élévation de privilèges) : (c) avec le certificat `ids` légitime, une publication sur `usine/conv01/cmd` et une fausse mesure sur `usine/conv01/telemetry`.
 - **A5 — Faux broker (homme du milieu).** `a5_fake_broker.ps1` (vrai Mosquitto arrêté pendant l'essai) lance un Mosquitto pirate sur la même IP et le même port 8883, avec un certificat crédible (CN `broker`, bon SAN) signé par une fausse « Usine-CA ». Attendu : l'ESP32 refuse la chaîne (`tlsv1 alert unknown ca` dans le journal du pirate), aucun CONNECT ni aucune mesure livrés ; il se reconnecte seul au vrai broker quand celui-ci revient.
 
-**4.8 — Tableau STRIDE.** À reporter dans le rapport et à compléter aux lots 6 et 7 :
+**4.8 — Tableau STRIDE.** Version complète, avec les preuves, la défense en profondeur et les risques résiduels : `docs/attaques/STRIDE.md` (13 décembre). À reporter dans le rapport et à compléter aux lots 6 et 7. Résumé :
 
 | Menace | Exemple dans le projet | Parade | Preuve |
 | --- | --- | --- | --- |
 | Usurpation (S) | faux capteur, faux PC ou faux broker | mTLS, CA privée | A3 a, b ; A5 |
 | Falsification (T) | consigne modifiée en route, commande rejouée | TLS, HMAC, nonce | A2 a, b, c |
-| Répudiation (R) | « je n'ai pas envoyé cet arrêt » | journal des commandes dans InfluxDB (`events`), CN du certificat | requête Influx |
+| Répudiation (R) | « je n'ai pas envoyé cet arrêt » | horodatage + compteur + HMAC dans chaque commande, CN du certificat, rejets et changements d'état dans InfluxDB (`events`) | alarmes A2, capture Grafana (partiel) |
 | Fuite d'information (I) | écoute du Wi-Fi | TLS 1.2 | A1 |
 | Déni de service (D) | inondation de messages | limites Mosquitto, IDS (lot 6), sécurité locale de la machine | lot 6 |
 | Élévation de privilèges (E) | appareil qui publie pour un autre | ACL `%u` | A3 c |
-| Risque résiduel | clé privée lisible dans la flash si on vole la carte | chiffrement de la flash (coupé faute de temps) | à citer dans le rapport |
+| Risque résiduel | clé privée lisible dans la flash si on vole la carte (A7), firmware non signé (A8) | chiffrement de la flash, Secure Boot (coupés : eFuses irréversibles) | à citer dans le rapport |
 
 ### Tests de validation du lot 4
 
@@ -683,7 +683,7 @@ return msg;
 | T4.2 | Port en clair fermé | `mosquitto_pub -h 192.168.1.50 -p 1883 -t x -m y` | Connexion refusée |
 | T4.3 | ESP32 connecté | Moniteur série + journal Mosquitto | `MQTT_EVENT_CONNECTED`, Mosquitto affiche `conv01` |
 | T4.4 | Chaîne complète | Grafana | Les données arrivent comme au lot 3 |
-| T4.5 | Temps de connexion | Horodater le début et `MQTT_EVENT_CONNECTED` | < 3 s (noter la valeur) |
+| T4.5 | Temps de connexion | Horodater le début et `MQTT_EVENT_CONNECTED` | < 3 s (noter la valeur) — **mesuré le 13 déc. : 1767 ms** (TCP + TLS 1.2 ECDSA + CONNECT, après SNTP) |
 | T4.6 | A1 | Captures Wireshark avant / après | Avant : JSON lisible ; après : rien de lisible |
 | T4.7 | A3 a | Sans certificat | Connexion refusée pendant la poignée de main |
 | T4.8 | A3 b | Certificat d'une autre CA | Refus (`certificate verify failed` dans Mosquitto) |
