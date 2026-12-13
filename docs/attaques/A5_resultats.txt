@@ -1,0 +1,28 @@
+A5 - Faux broker (homme du milieu)
+Date : 2026-12-13 19:23:57, broker pirate sur 192.168.11.104:8883 pendant 45 s
+Certificat pirate : CN=broker, SAN localhost/127.0.0.1/192.168.11.104, signe par une fausse 'Usine-CA'
+
+Temoin (client qui fait confiance a la CA pirate) : connecte (version : mosquitto version 2.1.4)
+Tentatives de l'ESP32 vers le faux broker        : 4
+Erreurs TLS cote broker pirate                   : 7
+Connexions MQTT / publications obtenues de conv01: 0
+
+Resultat : 
+OK - l'ESP32 refuse la chaine de certification : ni CONNECT, ni identifiant, ni mesure livres.
+
+Journal du broker pirate (lignes de l'ESP32 et erreurs TLS) :
+    1797189787: New connection from 192.168.11.100:55767 on port 8883.
+    1797189788: OpenSSL Error while trying to get the error[0]: error:0A000418:SSL routines::tlsv1 alert unknown ca
+    1797189788: Client 192.168.11.100 [192.168.11.100:55767] disconnected: protocol error.
+    1797189800: OpenSSL Error while trying to get the error[0]: error:0A000126:SSL routines::unexpected eof while reading
+    1797189803: New connection from 192.168.11.100:55768 on port 8883.
+    1797189803: OpenSSL Error while trying to get the error[0]: error:0A000418:SSL routines::tlsv1 alert unknown ca
+    1797189803: Client 192.168.11.100 [192.168.11.100:55768] disconnected: protocol error.
+    1797189815: OpenSSL Error while trying to get the error[0]: error:0A000126:SSL routines::unexpected eof while reading
+    1797189818: New connection from 192.168.11.100:55769 on port 8883.
+    1797189819: OpenSSL Error while trying to get the error[0]: error:0A000418:SSL routines::tlsv1 alert unknown ca
+    1797189819: Client 192.168.11.100 [192.168.11.100:55769] disconnected: protocol error.
+    1797189830: OpenSSL Error while trying to get the error[0]: error:0A000126:SSL routines::unexpected eof while reading
+    1797189834: New connection from 192.168.11.100:55770 on port 8883.
+    1797189834: OpenSSL Error while trying to get the error[0]: error:0A000418:SSL routines::tlsv1 alert unknown ca
+    1797189834: Client 192.168.11.100 [192.168.11.100:55770] disconnected: protocol error.

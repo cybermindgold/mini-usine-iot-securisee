@@ -661,12 +661,13 @@ return msg;
 - **A1 — Écoute sans TLS, puis avec TLS.** Wireshark sur la carte Wi-Fi du PC, filtre `tcp.port == 8883`. Avant (port 1883) : le JSON est lisible en clair. Après : seul `TLS Application Data` apparaît. Faire les deux captures pour le rapport.
 - **A2 — Rejeu d'une commande capturée.** `a2_replay.py` utilise le certificat `nodered` pour simuler un client autorisé mais compromis : seul le HMAC peut alors bloquer l'attaque. Il capture une commande légitime et (a) la renvoie telle quelle (attendu : « compteur déjà utilisé ») ; en complément (falsification) il envoie (b) une commande sans `mac` et (c) une commande dont la valeur a été modifiée après signature.
 - **A3 — Usurpation d'un capteur sans certificat valide.** `a3_spoof.py` tente (a) une connexion sans certificat, avec `mosquitto_pub` (outil de la fiche) puis paho-mqtt ; (b) avec un certificat `conv01` signé par une autre CA, créée exprès. En complément (élévation de privilèges) : (c) avec le certificat `ids` légitime, une publication sur `usine/conv01/cmd` et une fausse mesure sur `usine/conv01/telemetry`.
+- **A5 — Faux broker (homme du milieu).** `a5_fake_broker.ps1` (vrai Mosquitto arrêté pendant l'essai) lance un Mosquitto pirate sur la même IP et le même port 8883, avec un certificat crédible (CN `broker`, bon SAN) signé par une fausse « Usine-CA ». Attendu : l'ESP32 refuse la chaîne (`tlsv1 alert unknown ca` dans le journal du pirate), aucun CONNECT ni aucune mesure livrés ; il se reconnecte seul au vrai broker quand celui-ci revient.
 
 **4.8 — Tableau STRIDE.** À reporter dans le rapport et à compléter aux lots 6 et 7 :
 
 | Menace | Exemple dans le projet | Parade | Preuve |
 | --- | --- | --- | --- |
-| Usurpation (S) | faux capteur ou faux PC | mTLS, CA privée | A3 a, b |
+| Usurpation (S) | faux capteur, faux PC ou faux broker | mTLS, CA privée | A3 a, b ; A5 |
 | Falsification (T) | consigne modifiée en route, commande rejouée | TLS, HMAC, nonce | A2 a, b, c |
 | Répudiation (R) | « je n'ai pas envoyé cet arrêt » | journal des commandes dans InfluxDB (`events`), CN du certificat | requête Influx |
 | Fuite d'information (I) | écoute du Wi-Fi | TLS 1.2 | A1 |
