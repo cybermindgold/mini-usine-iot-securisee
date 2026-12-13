@@ -656,22 +656,22 @@ msg.payload = c;
 return msg;
 ```
 
-**4.7 — Attaques de démonstration.** Scripts dans `pc/attacks/`, à lancer sur le réseau du projet uniquement. Numérotation de la fiche : vérifier que les intitulés A1 à A3 correspondent exactement à ceux de l'annexe.
+**4.7 — Attaques de démonstration.** Scripts dans `pc/attacks/`, à lancer sur le réseau du projet uniquement. Numérotation **de la fiche** (section 7.6), vérifiée le 13 décembre : A1 écoute, A2 rejeu, A3 usurpation d'un capteur, A4 inondation, A5 faux broker, A6 télémétrie falsifiée incohérente, A7 lecture de la flash, A8 firmware non signé. Preuves dans `docs/attaques/`.
 
-- **A1 — Écoute passive.** Wireshark sur la carte Wi-Fi du PC, filtre `tcp.port == 8883`. Avant (lot 3, port 1883) : le JSON est lisible en clair. Après : seul `TLS Application Data` apparaît. Faire les deux captures pour le rapport.
-- **A2 — Client usurpateur.** `a2_rogue.py` avec paho-mqtt tente : (a) une connexion sans certificat ; (b) avec un certificat signé par une autre CA, créée exprès ; (c) avec le certificat `ids` légitime, une publication sur `usine/conv01/cmd`.
-- **A3 — Injection et rejeu.** `a3_replay.py` publie (a) une commande sans `mac`, (b) une commande dont la valeur a été modifiée après signature, (c) une commande valide capturée plus tôt, renvoyée telle quelle. Il utilise le certificat `nodered` pour simuler un client autorisé mais compromis : seul le HMAC peut alors bloquer l'attaque.
+- **A1 — Écoute sans TLS, puis avec TLS.** Wireshark sur la carte Wi-Fi du PC, filtre `tcp.port == 8883`. Avant (port 1883) : le JSON est lisible en clair. Après : seul `TLS Application Data` apparaît. Faire les deux captures pour le rapport.
+- **A2 — Rejeu d'une commande capturée.** `a2_replay.py` utilise le certificat `nodered` pour simuler un client autorisé mais compromis : seul le HMAC peut alors bloquer l'attaque. Il capture une commande légitime et (a) la renvoie telle quelle (attendu : « compteur déjà utilisé ») ; en complément (falsification) il envoie (b) une commande sans `mac` et (c) une commande dont la valeur a été modifiée après signature.
+- **A3 — Usurpation d'un capteur sans certificat valide.** `a3_spoof.py` tente (a) une connexion sans certificat, avec `mosquitto_pub` (outil de la fiche) puis paho-mqtt ; (b) avec un certificat `conv01` signé par une autre CA, créée exprès. En complément (élévation de privilèges) : (c) avec le certificat `ids` légitime, une publication sur `usine/conv01/cmd` et une fausse mesure sur `usine/conv01/telemetry`.
 
 **4.8 — Tableau STRIDE.** À reporter dans le rapport et à compléter aux lots 6 et 7 :
 
 | Menace | Exemple dans le projet | Parade | Preuve |
 | --- | --- | --- | --- |
-| Usurpation (S) | faux capteur ou faux PC | mTLS, CA privée | A2 a, b |
-| Falsification (T) | consigne modifiée en route | TLS, HMAC | A3 b |
+| Usurpation (S) | faux capteur ou faux PC | mTLS, CA privée | A3 a, b |
+| Falsification (T) | consigne modifiée en route, commande rejouée | TLS, HMAC, nonce | A2 a, b, c |
 | Répudiation (R) | « je n'ai pas envoyé cet arrêt » | journal des commandes dans InfluxDB (`events`), CN du certificat | requête Influx |
 | Fuite d'information (I) | écoute du Wi-Fi | TLS 1.2 | A1 |
 | Déni de service (D) | inondation de messages | limites Mosquitto, IDS (lot 6), sécurité locale de la machine | lot 6 |
-| Élévation de privilèges (E) | appareil qui publie pour un autre | ACL `%u` | A2 c |
+| Élévation de privilèges (E) | appareil qui publie pour un autre | ACL `%u` | A3 c |
 | Risque résiduel | clé privée lisible dans la flash si on vole la carte | chiffrement de la flash (coupé faute de temps) | à citer dans le rapport |
 
 ### Tests de validation du lot 4
@@ -684,12 +684,12 @@ return msg;
 | T4.4 | Chaîne complète | Grafana | Les données arrivent comme au lot 3 |
 | T4.5 | Temps de connexion | Horodater le début et `MQTT_EVENT_CONNECTED` | < 3 s (noter la valeur) |
 | T4.6 | A1 | Captures Wireshark avant / après | Avant : JSON lisible ; après : rien de lisible |
-| T4.7 | A2 a | Sans certificat | Connexion refusée pendant la poignée de main |
-| T4.8 | A2 b | Certificat d'une autre CA | Refus (`certificate verify failed` dans Mosquitto) |
-| T4.9 | A2 c | `ids` publie sur `cmd` | Message ignoré par le broker, l'ESP32 ne reçoit rien |
+| T4.7 | A3 a | Sans certificat | Connexion refusée pendant la poignée de main |
+| T4.8 | A3 b | Certificat d'une autre CA | Refus (`certificate verify failed` dans Mosquitto) |
+| T4.9 | A3 c | `ids` publie sur `cmd` | Message ignoré par le broker, l'ESP32 ne reçoit rien |
 | T4.10 | Commande signée | Bouton Node-RED | Acceptée, consigne changée |
-| T4.11 | A3 a, b | Sans MAC ; valeur modifiée | Rejet + alarme publiée |
-| T4.12 | A3 c | Rejeu de la même commande | Rejet (nonce déjà utilisé) |
+| T4.11 | A2 b, c | Sans MAC ; valeur modifiée | Rejet + alarme publiée |
+| T4.12 | A2 a | Rejeu de la même commande | Rejet (nonce déjà utilisé) |
 | T4.13 | Nonce après redémarrage | Redémarrer l'ESP32, rejouer la dernière commande | Toujours rejetée |
 | T4.14 | Dépôt propre | `git log --all -- "*.key"` et `git grep -I "PRIVATE KEY"` | Aucun résultat |
 
@@ -876,10 +876,11 @@ Chaque détection publie sur `ids/alert` : `{"type":"flood","client":"conv02","s
 
 **6.6 — Flux d'alerte dans Node-RED.** Trois entrées : `ids/alert`, `usine/+/alarm` et `usine/+/health` (seulement quand l'indice passe sous 40) → nœud *function* qui met en forme et applique l'anti-spam (mémoire `flow.get`/`flow.set` de la dernière alerte par type) → nœud *http request* en `POST` vers `https://api.telegram.org/bot{{env.TELEGRAM_TOKEN}}/sendMessage` avec `{"chat_id": …, "text": …}`. Écrire aussi chaque alerte dans InfluxDB (measurement `events`) et l'afficher en **annotation** sur les courbes de Grafana.
 
-**6.7 — Attaques A4 et A6.** Vérifier que les intitulés correspondent à ceux de la fiche ; on les entend ici ainsi :
+**6.7 — Attaques A4 et A6.** Intitulés vérifiés dans la fiche (section 7.6) le 13 décembre :
 
-- **A4 — Inondation par un appareil compromis.** Créer un certificat de test `conv02` (même commande qu'en 4.1). `a4_flood.py` se connecte avec et publie 200 messages par seconde sur `usine/conv02/telemetry`. Les ACL l'autorisent (c'est son propre sujet) : seule la détection peut le voir.
-- **A6 — Tentatives de connexion répétées.** `a6_scan.py` ouvre 50 connexions TLS en 30 s avec un certificat d'une CA étrangère (celui de A2 b). Toutes échouent ; il faut que l'IDS les voie dans le journal et alerte.
+- **A4 — Inondation MQTT.** Créer un certificat de test `conv02` (même commande qu'en 4.1). `a4_flood.py` se connecte avec et publie 200 messages par seconde sur `usine/conv02/telemetry`. Les ACL l'autorisent (c'est son propre sujet) : seule la détection peut le voir. Attendu (fiche) : détection IDS, mode dégradé, alerte Telegram.
+- **A6 — Télémétrie falsifiée incohérente.** `a6_fake_telemetry.py` joue un appareil compromis (certificat `conv01`, ESP32 débranché) et publie des mesures physiquement impossibles : 250 tr/min avec un courant de 0 mA et un rapport cyclique nul, ou l'inverse. mTLS, ACL et HMAC laissent passer (identité valide, topic autorisé) : seule la **cohérence physique** vérifiée par l'IDS peut le voir (vitesse ↔ rapport cyclique ↔ courant). Alerte `incoherent`.
+- **Complément (hors numérotation de la fiche) — connexions répétées.** `scan_tls.py` ouvre 50 connexions TLS en 30 s avec le certificat de la fausse CA de A3 b ; l'IDS doit les voir dans le journal (`tls_fail`).
 
 ### Tests de validation du lot 6
 
@@ -889,8 +890,8 @@ Chaque détection publie sur `ids/alert` : `{"type":"flood","client":"conv02","s
 | T6.2 | Fausses alertes | 30 min de fonctionnement normal (autre jour que la collecte) | ≤ 2 alertes |
 | T6.3 | A4 détectée | Lancer `a4_flood.py` | Alerte `flood` en < 20 s, Telegram reçu |
 | T6.4 | A4 sans effet sur la machine | Pendant A4 | La régulation et le temps d'arrêt d'urgence restent conformes (T2.7) |
-| T6.5 | A6 détectée | Lancer `a6_scan.py` | Alerte `tls_fail` en < 30 s |
-| T6.6 | A3 détectée | Relancer `a3_replay.py` (lot 4) | Alerte `cmd_rejected` |
+| T6.5 | A6 détectée | Lancer `a6_fake_telemetry.py` | Alerte `incoherent` en < 30 s (compléments : `scan_tls.py` → `tls_fail`) |
+| T6.6 | A2 détectée | Relancer `a2_replay.py` (lot 4) | Alerte `cmd_rejected` |
 | T6.7 | Client inconnu | Connexion avec `conv02` | Alerte `unknown_client` |
 | T6.8 | Alarme machine | Arrêt d'urgence | Message Telegram en < 10 s |
 | T6.9 | Anti-spam | A4 pendant 5 min | Un seul message Telegram pour le type `flood` |
@@ -962,7 +963,7 @@ Plan proposé, chaque partie renvoyant aux tests du lot correspondant :
 | 3–4 | Freinage de la bande à la main | le PID compense en direct |
 | 4–5 | Arrêt d'urgence, puis acquittement | relais coupé, buzzer, Telegram reçu, retour en ARRÊT |
 | 5–7 | Pose de la masse de balourd | l'indice de santé baisse, passage en DÉGRADÉ, alerte |
-| 7–9 | Attaques A3 puis A4 | commande rejetée, alerte IDS sur Telegram, machine non perturbée |
+| 7–9 | Attaques A2 puis A4 | commande rejetée, alerte IDS sur Telegram, machine non perturbée |
 | 9–10 | Wireshark : trafic chiffré ; tableau des résultats | preuves chiffrées |
 
 Répéter la démo deux fois en entier. Prévoir une **vidéo de secours** de chaque étape (le Wi-Fi d'une salle d'examen est souvent capricieux) et, si possible, le partage de connexion d'un téléphone comme réseau de repli, avec l'IP du PC réservée et un `server.crt` déjà généré pour cette adresse.

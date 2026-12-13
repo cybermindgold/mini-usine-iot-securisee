@@ -1,0 +1,28 @@
+A3 - Usurpation d'un capteur sans certificat valide : mTLS (et ACL)
+Date : 2026-12-13 19:19:28, broker localhost:8883
+
+[A3 a1] faux capteur, mosquitto_pub sans certificat client
+    attendu : connexion refusee par le broker
+    obtenu  : code 7 : Error: The connection was lost  -> OK
+[A3 a2] connexion sans certificat client (paho-mqtt)
+    attendu : refus pendant la poignee de main TLS
+    obtenu  : refus TLS : SSLError: SSLV3_ALERT_HANDSHAKE_FAILURE  -> OK
+[A3 b] certificat CN=conv01 signe par une fausse "Usine-CA"
+    attendu : refus (CA inconnue)
+    obtenu  : refus TLS : SSLError: TLSV1_ALERT_UNKNOWN_CA  -> OK
+[A3 c] ids publie {"cmd":"stop"} sur usine/conv01/cmd
+    attendu : PUBACK 135 Not authorized, rien ne parvient a l'ESP32
+    obtenu  : PUBACK 135 (Not authorized) ; relaye aux abonnes : non  -> OK
+[A3 c2] ids publie une fausse mesure (999 tr/min) sous le nom de conv01
+    attendu : PUBACK 135, fausse mesure jamais relayee
+    obtenu  : PUBACK 135 (Not authorized) ; fausse mesure relayee : non  -> OK
+
+Essai | Attaque                                                         | Attendu                                               | Obtenu                                                    | Resultat
+----- | --------------------------------------------------------------- | ----------------------------------------------------- | --------------------------------------------------------- | --------
+A3 a1 | faux capteur, mosquitto_pub sans certificat client              | connexion refusee par le broker                       | code 7 : Error: The connection was lost                   | OK      
+A3 a2 | connexion sans certificat client (paho-mqtt)                    | refus pendant la poignee de main TLS                  | refus TLS : SSLError: SSLV3_ALERT_HANDSHAKE_FAILURE       | OK      
+A3 b  | certificat CN=conv01 signe par une fausse "Usine-CA"            | refus (CA inconnue)                                   | refus TLS : SSLError: TLSV1_ALERT_UNKNOWN_CA              | OK      
+A3 c  | ids publie {"cmd":"stop"} sur usine/conv01/cmd                  | PUBACK 135 Not authorized, rien ne parvient a l'ESP32 | PUBACK 135 (Not authorized) ; relaye aux abonnes : non    | OK      
+A3 c2 | ids publie une fausse mesure (999 tr/min) sous le nom de conv01 | PUBACK 135, fausse mesure jamais relayee              | PUBACK 135 (Not authorized) ; fausse mesure relayee : non | OK      
+
+5/5 attaques bloquees comme prevu

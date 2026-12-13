@@ -1,0 +1,28 @@
+A2 - Rejeu (et injection) avec un certificat autorise vole (nodered)
+Date : 2026-12-13 19:19:20, broker localhost:8883
+
+Commande legitime capturee : {"cmd":"setpoint","value":100,"ts":1797189565,"nonce":1797189565176,"mac":"66bb38ba67aec96b14401e91f0c88a836fc3a9eb1597ff1ecdcc4ba70c7a8cac"}
+[A2 0] commande legitime (temoin)
+    attendu : acceptee, aucune alarme
+    obtenu  : aucune alarme  -> OK
+    envoye : {"cmd":"setpoint","value":100,"ts":1797189565,"nonce":1797189565176,"mac":"66bb38ba67aec96b14401e91f0c88a836fc3a9eb1597ff1ecdcc4ba70c7a8cac"}
+[A2 a] rejeu immediat de la commande capturee
+    attendu : rejet : rejeu
+    obtenu  : commande rejetee : rejeu (nonce deja utilise)  -> OK
+    envoye : {"cmd": "start"}
+[A2 b] commande sans mac
+    attendu : rejet : mac absent
+    obtenu  : commande rejetee : format invalide ou mac absent  -> OK
+    envoye : {"cmd":"setpoint","value":290,"ts":1797189565,"nonce":1797189565176,"mac":"66bb38ba67aec96b14401e91f0c88a836fc3a9eb1597ff1ecdcc4ba70c7a8cac"}
+[A2 c] valeur modifiee apres signature (100 -> 290)
+    attendu : rejet : mac invalide
+    obtenu  : commande rejetee : mac invalide  -> OK
+
+Essai | Attaque                                      | Attendu                 | Obtenu                                           | Resultat
+----- | -------------------------------------------- | ----------------------- | ------------------------------------------------ | --------
+A2 0  | commande legitime (temoin)                   | acceptee, aucune alarme | aucune alarme                                    | OK      
+A2 a  | rejeu immediat de la commande capturee       | rejet : rejeu           | commande rejetee : rejeu (nonce deja utilise)    | OK      
+A2 b  | commande sans mac                            | rejet : mac absent      | commande rejetee : format invalide ou mac absent | OK      
+A2 c  | valeur modifiee apres signature (100 -> 290) | rejet : mac invalide    | commande rejetee : mac invalide                  | OK      
+
+4/4 attaques bloquees comme prevu

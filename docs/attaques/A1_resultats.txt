@@ -1,0 +1,40 @@
+A1 - Ecoute passive du Wi-Fi (lot 4, etape 4.7)
+Date : 2026-12-13 19:14:13, Wireshark/tshark 5.0.0, interface Wi-Fi du PC
+
+AVANT (lot 0/3, MQTT en clair sur 1883) : voir docs/captures/lot0_mqtt_en_clair.txt.
+Le contenu des messages se lit directement, par exemple :
+    Message: {"vib_rms_g":0.012,"temp_c":24.5,"speed_rpm":118}
+
+APRES (lot 4, mTLS sur 8883) : capture A1_apres_mtls.pcapng (20 s, filtre
+'tcp port 8883 and host 192.168.11.100' = ESP32), pendant la telemetrie (1/s) et l'envoi
+d'une commande signee depuis Node-RED.
+
+Resume des paquets :
+    1  0.000000000  192.168.11.100  192.168.11.104  TLSv1.2  Application Data
+    2  0.041516200  192.168.11.104  192.168.11.100  TCP  8883 → 55766 [ACK] Seq=1 Ack=204 Win=65535 Len=0
+    3  1.006183000  192.168.11.100  192.168.11.104  TLSv1.2  Application Data
+    4  1.057434000  192.168.11.104  192.168.11.100  TCP  8883 → 55766 [ACK] Seq=1 Ack=407 Win=65332 Len=0
+    5  2.012281200  192.168.11.100  192.168.11.104  TLSv1.2  Application Data
+    6  2.057357000  192.168.11.104  192.168.11.100  TCP  8883 → 55766 [ACK] Seq=1 Ack=610 Win=65129 Len=0
+    7  2.800603900  192.168.11.100  192.168.11.104  TLSv1.2  Application Data
+    8  2.801540200  192.168.11.104  192.168.11.100  TLSv1.2  Application Data
+    9  2.955844600  192.168.11.100  192.168.11.104  TCP  55766 → 8883 [ACK] Seq=641 Ack=32 Win=5729 Len=0
+    10  3.017771000  192.168.11.100  192.168.11.104  TLSv1.2  Application Data
+    11  3.058293600  192.168.11.104  192.168.11.100  TCP  8883 → 55766 [ACK] Seq=32 Ack=843 Win=64896 Len=0
+    12  4.030145400  192.168.11.100  192.168.11.104  TLSv1.2  Application Data
+    13  4.073549800  192.168.11.104  192.168.11.100  TCP  8883 → 55766 [ACK] Seq=32 Ack=1046 Win=64693 Len=0
+    14  4.713501900  192.168.11.104  192.168.11.100  TLSv1.2  Application Data
+    15  4.762671200  192.168.11.100  192.168.11.104  TLSv1.2  Application Data
+    ...
+
+Types d'enregistrements TLS : 31 x type 23 (23 = Application Data)
+Recherche de texte en clair dans les octets captures :
+    speed_rpm      : 0 occurrence(s)
+    telemetry      : 0 occurrence(s)
+    usine/conv01   : 0 occurrence(s)
+    setpoint       : 0 occurrence(s)
+    "cmd"          : 0 occurrence(s)
+
+Conclusion : l'ecoute ne revele plus ni les topics, ni les mesures, ni les commandes.
+Reste visible : les adresses IP, le port 8883, la taille et le rythme des paquets (une
+telemetrie par seconde) - risque residuel a citer (analyse de trafic).

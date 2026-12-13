@@ -1,0 +1,216 @@
+Extrait du journal Mosquitto 8883 (mosquitto -v) pendant A2 et A3, 13/12/2026.
+Filtre : connexions des scripts d'attaque, erreurs TLS, publications refusees ou sur cmd/alarm.
+Horodatage = secondes depuis 1970 (UTC).
+
+1797188889: New connection from 127.0.0.1:57485 on port 8883.
+1797188889: New client connected from 127.0.0.1:57485 as auto-9BDD2040-D718-70BA-987D-6EAB80FED697 (p4, c1, k60, u'nodered').
+1797188889: Client auto-9BDD2040-D718-70BA-987D-6EAB80FED697 negotiated TLSv1.3 cipher TLS_AES_256_GCM_SHA384
+1797188889: Sending CONNACK to auto-9BDD2040-D718-70BA-987D-6EAB80FED697 (0, 0)
+1797188889: Received SUBSCRIBE from auto-9BDD2040-D718-70BA-987D-6EAB80FED697
+1797188889: auto-9BDD2040-D718-70BA-987D-6EAB80FED697 0 usine/conv01/alarm
+1797188889: auto-9BDD2040-D718-70BA-987D-6EAB80FED697 0 usine/conv01/cmd
+1797188889: auto-9BDD2040-D718-70BA-987D-6EAB80FED697 0 usine/conv01/telemetry
+1797188889: Sending SUBACK to auto-9BDD2040-D718-70BA-987D-6EAB80FED697
+1797188889: Sending PUBLISH to auto-9BDD2040-D718-70BA-987D-6EAB80FED697 (d0, q0, r0, m0, 'usine/conv01/telemetry', ... (147 bytes))
+1797188890: Received PUBLISH from nodered-pc (d0, q1, r0, m6532, 'usine/conv01/cmd', ... (141 bytes))
+1797188890: Sending PUBLISH to conv01 (d0, q1, r0, m4, 'usine/conv01/cmd', ... (141 bytes))
+1797188890: Sending PUBLISH to auto-9BDD2040-D718-70BA-987D-6EAB80FED697 (d0, q0, r0, m0, 'usine/conv01/cmd', ... (141 bytes))
+1797188890: Sending PUBLISH to auto-9BDD2040-D718-70BA-987D-6EAB80FED697 (d0, q0, r0, m0, 'usine/conv01/telemetry', ... (147 bytes))
+1797188891: Sending PUBLISH to auto-9BDD2040-D718-70BA-987D-6EAB80FED697 (d0, q0, r0, m0, 'usine/conv01/telemetry', ... (147 bytes))
+1797188892: Sending PUBLISH to auto-9BDD2040-D718-70BA-987D-6EAB80FED697 (d0, q0, r0, m0, 'usine/conv01/telemetry', ... (146 bytes))
+1797188893: Sending PUBLISH to auto-9BDD2040-D718-70BA-987D-6EAB80FED697 (d0, q0, r0, m0, 'usine/conv01/telemetry', ... (147 bytes))
+1797188894: Sending PUBLISH to auto-9BDD2040-D718-70BA-987D-6EAB80FED697 (d0, q0, r0, m0, 'usine/conv01/telemetry', ... (147 bytes))
+1797188895: Sending PUBLISH to auto-9BDD2040-D718-70BA-987D-6EAB80FED697 (d0, q0, r0, m0, 'usine/conv01/telemetry', ... (147 bytes))
+1797188896: New connection from 127.0.0.1:57516 on port 8883.
+1797188896: New client connected from 127.0.0.1:57516 as auto-A3547539-2B91-3340-80D0-9AA86C44808E (p4, c1, k60, u'nodered').
+1797188896: Client auto-A3547539-2B91-3340-80D0-9AA86C44808E negotiated TLSv1.3 cipher TLS_AES_256_GCM_SHA384
+1797188896: Sending CONNACK to auto-A3547539-2B91-3340-80D0-9AA86C44808E (0, 0)
+1797188896: Received PUBLISH from auto-A3547539-2B91-3340-80D0-9AA86C44808E (d0, q1, r0, m1, 'usine/conv01/cmd', ... (30 bytes))
+1797188896: Sending PUBLISH to conv01 (d0, q1, r0, m5, 'usine/conv01/cmd', ... (30 bytes))
+1797188896: Sending PUBLISH to auto-9BDD2040-D718-70BA-987D-6EAB80FED697 (d0, q0, r0, m0, 'usine/conv01/cmd', ... (30 bytes))
+1797188896: Sending PUBACK to auto-A3547539-2B91-3340-80D0-9AA86C44808E (m1, rc0)
+1797188896: Client auto-A3547539-2B91-3340-80D0-9AA86C44808E [127.0.0.1:57516] disconnected: connection closed by client.
+1797188896: Received PUBLISH from conv01 (d0, q1, r0, m63813, 'usine/conv01/alarm', ... (102 bytes))
+1797188896: Sending PUBLISH to auto-9BDD2040-D718-70BA-987D-6EAB80FED697 (d0, q0, r0, m0, 'usine/conv01/alarm', ... (102 bytes))
+1797188896: Sending PUBLISH to nodered-pc (d0, q1, r0, m19, 'usine/conv01/alarm', ... (102 bytes))
+1797188896: Sending PUBLISH to auto-9BDD2040-D718-70BA-987D-6EAB80FED697 (d0, q0, r0, m0, 'usine/conv01/telemetry', ... (147 bytes))
+1797188897: Sending PUBLISH to auto-9BDD2040-D718-70BA-987D-6EAB80FED697 (d0, q0, r0, m0, 'usine/conv01/telemetry', ... (147 bytes))
+1797188898: New connection from 127.0.0.1:57520 on port 8883.
+1797188898: New client connected from 127.0.0.1:57520 as auto-B3A553DC-5928-E2BD-0191-A307D85E424E (p4, c1, k60, u'nodered').
+1797188898: Client auto-B3A553DC-5928-E2BD-0191-A307D85E424E negotiated TLSv1.3 cipher TLS_AES_256_GCM_SHA384
+1797188898: Sending CONNACK to auto-B3A553DC-5928-E2BD-0191-A307D85E424E (0, 0)
+1797188898: Received PUBLISH from auto-B3A553DC-5928-E2BD-0191-A307D85E424E (d0, q1, r0, m1, 'usine/conv01/cmd', ... (141 bytes))
+1797188898: Sending PUBLISH to conv01 (d0, q1, r0, m6, 'usine/conv01/cmd', ... (141 bytes))
+1797188898: Sending PUBLISH to auto-9BDD2040-D718-70BA-987D-6EAB80FED697 (d0, q0, r0, m0, 'usine/conv01/cmd', ... (141 bytes))
+1797188898: Sending PUBACK to auto-B3A553DC-5928-E2BD-0191-A307D85E424E (m1, rc0)
+1797188898: Client auto-B3A553DC-5928-E2BD-0191-A307D85E424E [127.0.0.1:57520] disconnected: connection closed by client.
+1797188898: Received PUBLISH from conv01 (d0, q1, r0, m65091, 'usine/conv01/alarm', ... (85 bytes))
+1797188898: Sending PUBLISH to auto-9BDD2040-D718-70BA-987D-6EAB80FED697 (d0, q0, r0, m0, 'usine/conv01/alarm', ... (85 bytes))
+1797188898: Sending PUBLISH to nodered-pc (d0, q1, r0, m20, 'usine/conv01/alarm', ... (85 bytes))
+1797188898: Sending PUBLISH to auto-9BDD2040-D718-70BA-987D-6EAB80FED697 (d0, q0, r0, m0, 'usine/conv01/telemetry', ... (147 bytes))
+1797188899: Sending PUBLISH to auto-9BDD2040-D718-70BA-987D-6EAB80FED697 (d0, q0, r0, m0, 'usine/conv01/telemetry', ... (147 bytes))
+1797188900: New connection from 127.0.0.1:57525 on port 8883.
+1797188900: New client connected from 127.0.0.1:57525 as auto-B8347C8F-6CD8-739B-28A9-F181E91FEEAE (p4, c1, k60, u'nodered').
+1797188900: Client auto-B8347C8F-6CD8-739B-28A9-F181E91FEEAE negotiated TLSv1.3 cipher TLS_AES_256_GCM_SHA384
+1797188900: Sending CONNACK to auto-B8347C8F-6CD8-739B-28A9-F181E91FEEAE (0, 0)
+1797188900: Received PUBLISH from auto-B8347C8F-6CD8-739B-28A9-F181E91FEEAE (d0, q1, r0, m1, 'usine/conv01/cmd', ... (141 bytes))
+1797188900: Sending PUBLISH to conv01 (d0, q1, r0, m7, 'usine/conv01/cmd', ... (141 bytes))
+1797188900: Sending PUBLISH to auto-9BDD2040-D718-70BA-987D-6EAB80FED697 (d0, q0, r0, m0, 'usine/conv01/cmd', ... (141 bytes))
+1797188900: Sending PUBACK to auto-B8347C8F-6CD8-739B-28A9-F181E91FEEAE (m1, rc0)
+1797188900: Client auto-B8347C8F-6CD8-739B-28A9-F181E91FEEAE [127.0.0.1:57525] disconnected: connection closed by client.
+1797188900: Received PUBLISH from conv01 (d0, q1, r0, m43049, 'usine/conv01/alarm', ... (99 bytes))
+1797188900: Sending PUBLISH to auto-9BDD2040-D718-70BA-987D-6EAB80FED697 (d0, q0, r0, m0, 'usine/conv01/alarm', ... (99 bytes))
+1797188900: Sending PUBLISH to nodered-pc (d0, q1, r0, m21, 'usine/conv01/alarm', ... (99 bytes))
+1797188900: Sending PUBLISH to auto-9BDD2040-D718-70BA-987D-6EAB80FED697 (d0, q0, r0, m0, 'usine/conv01/telemetry', ... (147 bytes))
+1797188901: Sending PUBLISH to auto-9BDD2040-D718-70BA-987D-6EAB80FED697 (d0, q0, r0, m0, 'usine/conv01/telemetry', ... (147 bytes))
+1797188902: Sending PUBLISH to auto-9BDD2040-D718-70BA-987D-6EAB80FED697 (d0, q0, r0, m0, 'usine/conv01/telemetry', ... (147 bytes))
+1797188903: New connection from 127.0.0.1:57530 on port 8883.
+1797188903: New client connected from 127.0.0.1:57530 as auto-3735E7DC-7813-8B2B-EE4B-9D06EAEBA891 (p4, c1, k60, u'nodered').
+1797188903: Client auto-3735E7DC-7813-8B2B-EE4B-9D06EAEBA891 negotiated TLSv1.3 cipher TLS_AES_256_GCM_SHA384
+1797188903: Sending CONNACK to auto-3735E7DC-7813-8B2B-EE4B-9D06EAEBA891 (0, 0)
+1797188903: Received PUBLISH from auto-3735E7DC-7813-8B2B-EE4B-9D06EAEBA891 (d0, q1, r0, m1, 'usine/conv01/cmd', ... (141 bytes))
+1797188903: Sending PUBLISH to conv01 (d0, q1, r0, m8, 'usine/conv01/cmd', ... (141 bytes))
+1797188903: Sending PUBLISH to auto-9BDD2040-D718-70BA-987D-6EAB80FED697 (d0, q0, r0, m0, 'usine/conv01/cmd', ... (141 bytes))
+1797188903: Sending PUBACK to auto-3735E7DC-7813-8B2B-EE4B-9D06EAEBA891 (m1, rc0)
+1797188903: Client auto-3735E7DC-7813-8B2B-EE4B-9D06EAEBA891 [127.0.0.1:57530] disconnected: connection closed by client.
+1797188903: Received PUBLISH from conv01 (d0, q1, r0, m55796, 'usine/conv01/alarm', ... (103 bytes))
+1797188903: Sending PUBLISH to auto-9BDD2040-D718-70BA-987D-6EAB80FED697 (d0, q0, r0, m0, 'usine/conv01/alarm', ... (103 bytes))
+1797188903: Sending PUBLISH to nodered-pc (d0, q1, r0, m22, 'usine/conv01/alarm', ... (103 bytes))
+1797188903: Received PUBLISH from nodered-pc (d0, q1, r0, m6533, 'usine/conv01/cmd', ... (139 bytes))
+1797188903: Sending PUBLISH to conv01 (d0, q1, r0, m9, 'usine/conv01/cmd', ... (139 bytes))
+1797188903: Sending PUBLISH to auto-9BDD2040-D718-70BA-987D-6EAB80FED697 (d0, q0, r0, m0, 'usine/conv01/cmd', ... (139 bytes))
+1797188903: Client auto-9BDD2040-D718-70BA-987D-6EAB80FED697 [127.0.0.1:57485] disconnected: connection closed by client.
+1797189125: New connection from 127.0.0.1:65340 on port 8883.
+1797189125: OpenSSL Error while trying to get the error[0]: error:0A0000C7:SSL routines::peer did not return a certificate
+1797189125: Client 127.0.0.1 [127.0.0.1:65340] disconnected: protocol error.
+1797189127: New connection from 127.0.0.1:65343 on port 8883.
+1797189127: OpenSSL Error while trying to get the error[0]: error:0A000086:SSL routines::certificate verify failed
+1797189127: Client 127.0.0.1 [127.0.0.1:65343] disconnected: protocol error.
+1797189130: New connection from 127.0.0.1:65346 on port 8883.
+1797189130: New client connected from 127.0.0.1:65346 as attaque-nodered-1797189127 (p5, c1, k30, u'nodered').
+1797189130: Client attaque-nodered-1797189127 negotiated TLSv1.2 cipher ECDHE-ECDSA-AES256-GCM-SHA384
+1797189130: Sending CONNACK to attaque-nodered-1797189127 (0, 0)
+1797189130: Received SUBSCRIBE from attaque-nodered-1797189127
+1797189130: attaque-nodered-1797189127 1 usine/conv01/cmd
+1797189130: Sending SUBACK to attaque-nodered-1797189127
+1797189130: Received SUBSCRIBE from attaque-nodered-1797189127
+1797189130: attaque-nodered-1797189127 1 usine/conv01/telemetry
+1797189130: Sending SUBACK to attaque-nodered-1797189127
+1797189130: Received SUBSCRIBE from attaque-nodered-1797189127
+1797189130: attaque-nodered-1797189127 1 usine/conv01/alarm
+1797189130: Sending SUBACK to attaque-nodered-1797189127
+1797189130: Sending PUBLISH to attaque-nodered-1797189127 (d0, q0, r0, m0, 'usine/conv01/telemetry', ... (147 bytes))
+1797189131: Sending PUBLISH to attaque-nodered-1797189127 (d0, q0, r0, m0, 'usine/conv01/telemetry', ... (147 bytes))
+1797189132: Sending PUBLISH to attaque-nodered-1797189127 (d0, q0, r0, m0, 'usine/conv01/telemetry', ... (147 bytes))
+1797189133: New connection from 127.0.0.1:65353 on port 8883.
+1797189133: New client connected from 127.0.0.1:65353 as attaque-ids-1797189131 (p5, c1, k30, u'ids').
+1797189133: Client attaque-ids-1797189131 negotiated TLSv1.2 cipher ECDHE-ECDSA-AES256-GCM-SHA384
+1797189133: Sending CONNACK to attaque-ids-1797189131 (0, 0)
+1797189133: Denied PUBLISH from attaque-ids-1797189131 (d0, q1, r0, m1, 'usine/conv01/cmd', ... (14 bytes))
+1797189133: Sending PUBACK to attaque-ids-1797189131 (m1, rc135)
+1797189133: Sending PUBLISH to attaque-nodered-1797189127 (d0, q0, r0, m0, 'usine/conv01/telemetry', ... (146 bytes))
+1797189134: Sending PUBLISH to attaque-nodered-1797189127 (d0, q0, r0, m0, 'usine/conv01/telemetry', ... (146 bytes))
+1797189135: Sending PUBLISH to attaque-nodered-1797189127 (d0, q0, r0, m0, 'usine/conv01/telemetry', ... (147 bytes))
+1797189136: Sending PUBLISH to attaque-nodered-1797189127 (d0, q0, r0, m0, 'usine/conv01/telemetry', ... (147 bytes))
+1797189136: Denied PUBLISH from attaque-ids-1797189131 (d0, q1, r0, m2, 'usine/conv01/telemetry', ... (41 bytes))
+1797189136: Sending PUBACK to attaque-ids-1797189131 (m2, rc135)
+1797189137: Sending PUBLISH to attaque-nodered-1797189127 (d0, q0, r0, m0, 'usine/conv01/telemetry', ... (147 bytes))
+1797189138: Sending PUBLISH to attaque-nodered-1797189127 (d0, q0, r0, m0, 'usine/conv01/telemetry', ... (147 bytes))
+1797189139: Sending PUBLISH to attaque-nodered-1797189127 (d0, q0, r0, m0, 'usine/conv01/telemetry', ... (147 bytes))
+1797189140: Sending PUBLISH to attaque-nodered-1797189127 (d0, q0, r0, m0, 'usine/conv01/telemetry', ... (147 bytes))
+1797189140: Received DISCONNECT from attaque-ids-1797189131
+1797189140: Client attaque-ids-1797189131 [127.0.0.1:65353] disconnected.
+1797189141: Received DISCONNECT from attaque-nodered-1797189127
+1797189141: Client attaque-nodered-1797189127 [127.0.0.1:65346] disconnected.
+1797189149: New connection from 127.0.0.1:53596 on port 8883.
+1797189149: OpenSSL Error while trying to get the error[0]: error:0A0000C7:SSL routines::peer did not return a certificate
+1797189149: Client 127.0.0.1 [127.0.0.1:53596] disconnected: protocol error.
+1797189151: New connection from 127.0.0.1:53598 on port 8883.
+1797189151: OpenSSL Error while trying to get the error[0]: error:0A000086:SSL routines::certificate verify failed
+1797189151: Client 127.0.0.1 [127.0.0.1:53598] disconnected: protocol error.
+1797189153: New connection from 127.0.0.1:53601 on port 8883.
+1797189153: New client connected from 127.0.0.1:53601 as attaque-nodered-1797189151 (p5, c1, k30, u'nodered').
+1797189153: Client attaque-nodered-1797189151 negotiated TLSv1.2 cipher ECDHE-ECDSA-AES256-GCM-SHA384
+1797189153: Sending CONNACK to attaque-nodered-1797189151 (0, 0)
+1797189153: Received SUBSCRIBE from attaque-nodered-1797189151
+1797189153: attaque-nodered-1797189151 1 usine/conv01/cmd
+1797189153: Sending SUBACK to attaque-nodered-1797189151
+1797189153: Received SUBSCRIBE from attaque-nodered-1797189151
+1797189153: attaque-nodered-1797189151 1 usine/conv01/telemetry
+1797189153: Sending SUBACK to attaque-nodered-1797189151
+1797189153: Received SUBSCRIBE from attaque-nodered-1797189151
+1797189153: attaque-nodered-1797189151 1 usine/conv01/alarm
+1797189153: Sending SUBACK to attaque-nodered-1797189151
+1797189154: Sending PUBLISH to attaque-nodered-1797189151 (d0, q0, r0, m0, 'usine/conv01/telemetry', ... (147 bytes))
+1797189155: Sending PUBLISH to attaque-nodered-1797189151 (d0, q0, r0, m0, 'usine/conv01/telemetry', ... (147 bytes))
+1797189156: Sending PUBLISH to attaque-nodered-1797189151 (d0, q0, r0, m0, 'usine/conv01/telemetry', ... (147 bytes))
+1797189156: New connection from 127.0.0.1:53606 on port 8883.
+1797189156: New client connected from 127.0.0.1:53606 as attaque-ids-1797189154 (p5, c1, k30, u'ids').
+1797189156: Client attaque-ids-1797189154 negotiated TLSv1.2 cipher ECDHE-ECDSA-AES256-GCM-SHA384
+1797189156: Sending CONNACK to attaque-ids-1797189154 (0, 0)
+1797189156: Denied PUBLISH from attaque-ids-1797189154 (d0, q1, r0, m1, 'usine/conv01/cmd', ... (14 bytes))
+1797189156: Sending PUBACK to attaque-ids-1797189154 (m1, rc135)
+1797189157: Sending PUBLISH to attaque-nodered-1797189151 (d0, q0, r0, m0, 'usine/conv01/telemetry', ... (147 bytes))
+1797189158: Sending PUBLISH to attaque-nodered-1797189151 (d0, q0, r0, m0, 'usine/conv01/telemetry', ... (147 bytes))
+1797189159: Sending PUBLISH to attaque-nodered-1797189151 (d0, q0, r0, m0, 'usine/conv01/telemetry', ... (146 bytes))
+1797189160: Denied PUBLISH from attaque-ids-1797189154 (d0, q1, r0, m2, 'usine/conv01/telemetry', ... (41 bytes))
+1797189160: Sending PUBACK to attaque-ids-1797189154 (m2, rc135)
+1797189160: Sending PUBLISH to attaque-nodered-1797189151 (d0, q0, r0, m0, 'usine/conv01/telemetry', ... (147 bytes))
+1797189161: Sending PUBLISH to attaque-nodered-1797189151 (d0, q0, r0, m0, 'usine/conv01/telemetry', ... (146 bytes))
+1797189162: Sending PUBLISH to attaque-nodered-1797189151 (d0, q0, r0, m0, 'usine/conv01/telemetry', ... (147 bytes))
+1797189163: Sending PUBLISH to attaque-nodered-1797189151 (d0, q0, r0, m0, 'usine/conv01/telemetry', ... (147 bytes))
+1797189164: Received DISCONNECT from attaque-ids-1797189154
+1797189164: Client attaque-ids-1797189154 [127.0.0.1:53606] disconnected.
+1797189164: Received DISCONNECT from attaque-nodered-1797189151
+1797189164: Client attaque-nodered-1797189151 [127.0.0.1:53601] disconnected.
+1797189166: New connection from 127.0.0.1:53614 on port 8883.
+1797189166: New client connected from 127.0.0.1:53614 as attaque-nodered-1797189164 (p5, c1, k30, u'nodered').
+1797189166: Client attaque-nodered-1797189164 negotiated TLSv1.2 cipher ECDHE-ECDSA-AES256-GCM-SHA384
+1797189166: Sending CONNACK to attaque-nodered-1797189164 (0, 0)
+1797189166: Received SUBSCRIBE from attaque-nodered-1797189164
+1797189166: attaque-nodered-1797189164 1 usine/conv01/cmd
+1797189166: Sending SUBACK to attaque-nodered-1797189164
+1797189166: Received SUBSCRIBE from attaque-nodered-1797189164
+1797189166: attaque-nodered-1797189164 1 usine/conv01/alarm
+1797189166: Sending SUBACK to attaque-nodered-1797189164
+1797189169: New connection from 127.0.0.1:53620 on port 8883.
+1797189169: New client connected from 127.0.0.1:53620 as attaque-nodered-1797189167 (p5, c1, k30, u'nodered').
+1797189169: Client attaque-nodered-1797189167 negotiated TLSv1.2 cipher ECDHE-ECDSA-AES256-GCM-SHA384
+1797189169: Sending CONNACK to attaque-nodered-1797189167 (0, 0)
+1797189169: Received PUBLISH from nodered-pc (d0, q1, r0, m6534, 'usine/conv01/cmd', ... (141 bytes))
+1797189169: Sending PUBLISH to conv01 (d0, q1, r0, m10, 'usine/conv01/cmd', ... (141 bytes))
+1797189169: Sending PUBLISH to attaque-nodered-1797189164 (d0, q1, r0, m1, 'usine/conv01/cmd', ... (141 bytes))
+1797189169: Received PUBACK from attaque-nodered-1797189164 (Mid: 1, RC:0)
+1797189172: Received PUBLISH from attaque-nodered-1797189167 (d0, q1, r0, m1, 'usine/conv01/cmd', ... (16 bytes))
+1797189172: Sending PUBLISH to conv01 (d0, q1, r0, m11, 'usine/conv01/cmd', ... (16 bytes))
+1797189172: Sending PUBLISH to attaque-nodered-1797189164 (d0, q1, r0, m2, 'usine/conv01/cmd', ... (16 bytes))
+1797189172: Sending PUBACK to attaque-nodered-1797189167 (m1, rc0)
+1797189172: Received PUBACK from attaque-nodered-1797189164 (Mid: 2, RC:0)
+1797189172: Received PUBLISH from conv01 (d0, q1, r0, m31358, 'usine/conv01/alarm', ... (102 bytes))
+1797189172: Sending PUBLISH to attaque-nodered-1797189164 (d0, q1, r0, m3, 'usine/conv01/alarm', ... (102 bytes))
+1797189172: Sending PUBLISH to nodered-pc (d0, q1, r0, m23, 'usine/conv01/alarm', ... (102 bytes))
+1797189172: Received PUBACK from attaque-nodered-1797189164 (Mid: 3, RC:0)
+1797189172: Received PUBLISH from attaque-nodered-1797189167 (d0, q1, r0, m2, 'usine/conv01/cmd', ... (141 bytes))
+1797189172: Sending PUBLISH to conv01 (d0, q1, r0, m12, 'usine/conv01/cmd', ... (141 bytes))
+1797189172: Sending PUBLISH to attaque-nodered-1797189164 (d0, q1, r0, m4, 'usine/conv01/cmd', ... (141 bytes))
+1797189172: Sending PUBACK to attaque-nodered-1797189167 (m2, rc0)
+1797189172: Received PUBACK from attaque-nodered-1797189164 (Mid: 4, RC:0)
+1797189172: Received PUBLISH from conv01 (d0, q1, r0, m43611, 'usine/conv01/alarm', ... (85 bytes))
+1797189172: Sending PUBLISH to attaque-nodered-1797189164 (d0, q1, r0, m5, 'usine/conv01/alarm', ... (85 bytes))
+1797189172: Sending PUBLISH to nodered-pc (d0, q1, r0, m24, 'usine/conv01/alarm', ... (85 bytes))
+1797189172: Received PUBACK from attaque-nodered-1797189164 (Mid: 5, RC:0)
+1797189172: Received PUBLISH from attaque-nodered-1797189167 (d0, q1, r0, m3, 'usine/conv01/cmd', ... (141 bytes))
+1797189172: Sending PUBLISH to conv01 (d0, q1, r0, m13, 'usine/conv01/cmd', ... (141 bytes))
+1797189172: Sending PUBLISH to attaque-nodered-1797189164 (d0, q1, r0, m6, 'usine/conv01/cmd', ... (141 bytes))
+1797189172: Sending PUBACK to attaque-nodered-1797189167 (m3, rc0)
+1797189172: Received PUBACK from attaque-nodered-1797189164 (Mid: 6, RC:0)
+1797189172: Received PUBLISH from conv01 (d0, q1, r0, m19022, 'usine/conv01/alarm', ... (99 bytes))
+1797189172: Sending PUBLISH to attaque-nodered-1797189164 (d0, q1, r0, m7, 'usine/conv01/alarm', ... (99 bytes))
+1797189172: Sending PUBLISH to nodered-pc (d0, q1, r0, m25, 'usine/conv01/alarm', ... (99 bytes))
+1797189172: Received PUBACK from attaque-nodered-1797189164 (Mid: 7, RC:0)
+1797189173: Received DISCONNECT from attaque-nodered-1797189167
+1797189173: Client attaque-nodered-1797189167 [127.0.0.1:53620] disconnected.
+1797189173: Received DISCONNECT from attaque-nodered-1797189164
+1797189173: Client attaque-nodered-1797189164 [127.0.0.1:53614] disconnected.
+1797189173: Received PUBLISH from nodered-pc (d0, q1, r0, m6535, 'usine/conv01/cmd', ... (139 bytes))
+1797189173: Sending PUBLISH to conv01 (d0, q1, r0, m14, 'usine/conv01/cmd', ... (139 bytes))
