@@ -293,7 +293,8 @@ static void mqtt_start(void)
     esp_mqtt_client_config_t cfg = {
         .broker.address.uri = MQTT_URI,
         .credentials.client_id = DEVICE_ID,
-        .session.keepalive = 10,                 /* T3.6 : offline en < 15 s */
+        .session.keepalive = 8,   /* T3.6 : LWT apres 1,5 x 8 = 12 s (+ ~1 s broker) < 15 s ;
+                                     10 s donnait 15,6 et 16,0 s mesures le 13 dec. */
         .session.last_will = {                   /* publie PAR LE BROKER si l'ESP32 disparait */
             .topic = TOPIC("status"),
             .msg = "offline",

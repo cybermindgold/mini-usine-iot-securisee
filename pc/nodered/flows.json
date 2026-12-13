@@ -53,7 +53,11 @@
         "inputs": 0,
         "x": 140,
         "y": 100,
-        "wires": [["fn_telemetry"]]
+        "wires": [
+            [
+                "fn_telemetry"
+            ]
+        ]
     },
     {
         "id": "fn_telemetry",
@@ -64,7 +68,11 @@
         "outputs": 1,
         "x": 380,
         "y": 100,
-        "wires": [["out_telemetry"]]
+        "wires": [
+            [
+                "out_telemetry"
+            ]
+        ]
     },
     {
         "id": "out_telemetry",
@@ -88,8 +96,8 @@
         "id": "in_events",
         "type": "mqtt in",
         "z": "tab_lot3",
-        "name": "usine/+/state et alarm",
-        "topic": "usine/+/+",
+        "name": "usine/+/state",
+        "topic": "usine/+/state",
         "qos": "1",
         "datatype": "json",
         "broker": "cfg_broker",
@@ -99,7 +107,32 @@
         "inputs": 0,
         "x": 150,
         "y": 200,
-        "wires": [["fn_events"]]
+        "wires": [
+            [
+                "fn_events"
+            ]
+        ]
+    },
+    {
+        "id": "in_alarm",
+        "type": "mqtt in",
+        "z": "tab_lot3",
+        "name": "usine/+/alarm",
+        "topic": "usine/+/alarm",
+        "qos": "1",
+        "datatype": "json",
+        "broker": "cfg_broker",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 150,
+        "y": 260,
+        "wires": [
+            [
+                "fn_events"
+            ]
+        ]
     },
     {
         "id": "fn_events",
@@ -110,7 +143,12 @@
         "outputs": 1,
         "x": 390,
         "y": 200,
-        "wires": [["out_events", "dbg_events"]]
+        "wires": [
+            [
+                "out_events",
+                "dbg_events"
+            ]
+        ]
     },
     {
         "id": "out_events",
