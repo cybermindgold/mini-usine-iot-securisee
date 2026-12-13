@@ -1,0 +1,24 @@
+# Etape 4.3 : liste de controle d'acces du broker.
+# %u est remplace par le nom d'utilisateur, ici le CN du certificat client
+# (use_identity_as_username) : un appareil n'ecrit que sous son propre nom.
+# Tout ce qui n'est pas autorise ici est refuse.
+
+# Appareils : ecrivent leurs mesures, lisent leurs commandes
+pattern write usine/%u/telemetry
+pattern write usine/%u/state
+pattern write usine/%u/alarm
+pattern write usine/%u/status
+pattern read  usine/%u/cmd
+
+# Node-RED : lit tout, seul autorise a envoyer des commandes.
+# Lit aussi ids/alert pour relayer les alertes vers Telegram (etape 6.6) : oubli de la
+# feuille de route, ajoute le 13 dec.
+user nodered
+topic read  usine/#
+topic read  ids/alert
+topic write usine/+/cmd
+
+# Detection d'intrusion (lot 6) : lit tout, publie ses alertes
+user ids
+topic read  usine/#
+topic write ids/alert

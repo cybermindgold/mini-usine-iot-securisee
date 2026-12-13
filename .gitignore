@@ -8,6 +8,10 @@ sdkconfig.old
 *.key
 *.pem
 secrets.h
+# Fichiers de travail de la PKI (demandes de signature, numeros de serie, extensions)
+pc/pki/*.csr
+pc/pki/*.srl
+pc/pki/*.ext
 
 # Environnement Python et identifiants Node-RED (feuille de route, etape 6 et lot 3)
 .venv/
