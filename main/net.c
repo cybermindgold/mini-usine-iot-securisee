@@ -10,10 +10,10 @@
  *   usine/<id>/state      ESP32 -> PC  QoS 1, retenu  etat de la machine et raison
  *   usine/<id>/alarm      ESP32 -> PC  QoS 1          passage en ALARME
  *   usine/<id>/status     LWT / ESP32  QoS 1, retenu  online / offline
- *   usine/<id>/cmd        PC -> ESP32  QoS 1          {"cmd":"start"|"stop"} ou
- *                                                      {"cmd":"setpoint","value":150}
- * mTLS authentifie la CONNEXION ; les commandes elles-memes seront signees a l'etape 4.6
- * (HMAC-SHA256 et compteur anti-rejeu).
+ *   usine/<id>/cmd        PC -> ESP32  QoS 1          {"cmd":"start"|"stop"|"setpoint",
+ *                                                      "value":150,"ts":..,"nonce":..,"mac":..}
+ * mTLS authentifie la CONNEXION ; chaque commande est en plus signee (etape 4.6,
+ * secure_cmd.c : HMAC-SHA256, fenetre de 30 s, nonce en NVS). Un rejet est publie sur alarm.
  *
  * Regle : net_task ne touche jamais au moteur ni au relais. Elle valide le format des
  * commandes puis les depose dans la file de control_task, qui decide.
@@ -73,6 +73,7 @@ void net_task(void *arg)
 #include "nvs_flash.h"
 #include "mqtt_client.h"
 #include "cJSON.h"
+#include "secure_cmd.h"
 
 #define TOPIC(t)  "usine/" DEVICE_ID "/" t    /* concatenation a la compilation */
 
@@ -272,20 +273,47 @@ static void publish_telemetry(void)
     publish_json(TOPIC("telemetry"), r, 0, 0);
 }
 
-/* ===== Commandes (etape 3.7) =====
- * Liste blanche : seules trois formes sont acceptees, tout le reste est rejete. */
+/* Commande refusee : journal + message sur usine/<id>/alarm (l'IDS du lot 6 les compte).
+ * L'etat de la machine ne change pas : une commande falsifiee n'est pas une panne. */
+static void reject_cmd(const char *reason, const char *buf)
+{
+    ESP_LOGW(TAG, "commande rejetee (%s) : %s", reason, buf);
+    cJSON *a = cJSON_CreateObject();
+    cJSON_AddNumberToObject(a, "ts", (double)now_ms());
+    cJSON_AddStringToObject(a, "type", "cmd_rejected");
+    char r[64];
+    snprintf(r, sizeof(r), "commande rejetee : %s", reason);
+    cJSON_AddStringToObject(a, "reason", r);
+    publish_json(TOPIC("alarm"), a, 1, 0);
+}
+
+/* ===== Commandes (etapes 3.7 et 4.6) =====
+ * 1. Authentification (secure_cmd : HMAC, fenetre de 30 s, nonce).
+ * 2. Liste blanche : seules trois formes sont acceptees, tout le reste est rejete. */
 static void handle_cmd(const char *data, int len)
 {
-    char buf[128];
+    char buf[256];               /* une commande signee fait ~140 octets */
     if (len <= 0 || len >= (int)sizeof(buf)) {
         ESP_LOGW(TAG, "commande rejetee : taille %d", len);
+        reject_cmd("taille invalide", "-");
         return;
     }
     memcpy(buf, data, len);      /* les donnees MQTT ne finissent pas par '\0' */
     buf[len] = '\0';
 
     cJSON *root = cJSON_Parse(buf);
-    const cJSON *cmd = root ? cJSON_GetObjectItemCaseSensitive(root, "cmd") : NULL;
+    if (root == NULL) {
+        reject_cmd("JSON invalide", buf);
+        return;
+    }
+    sc_result_t sr = secure_cmd_check(root, s_time_ok, time(NULL));
+    if (sr != SC_OK) {
+        reject_cmd(secure_cmd_reason(sr), buf);
+        cJSON_Delete(root);
+        return;
+    }
+
+    const cJSON *cmd = cJSON_GetObjectItemCaseSensitive(root, "cmd");
     ctrl_cmd_t c = { 0 };
     bool ok = false;
 
@@ -308,7 +336,7 @@ static void handle_cmd(const char *data, int len)
     cJSON_Delete(root);
 
     if (ok) {
-        ESP_LOGI(TAG, "commande recue : %s", buf);
+        ESP_LOGI(TAG, "T4.10 : commande signee acceptee : %s", buf);
         if (!control_post_cmd(&c)) {
             ESP_LOGW(TAG, "file des commandes pleine : commande ignoree");
         }
@@ -399,6 +427,7 @@ void net_task(void *arg)
     s_net_events = xEventGroupCreate();
 
     wifi_start();
+    secure_cmd_init();           /* apres nvs_flash_init (dans wifi_start) : lit le nonce */
     xEventGroupWaitBits(s_net_events, WIFI_OK_BIT, pdFALSE, pdTRUE, portMAX_DELAY);
     time_sync();
     mqtt_start();

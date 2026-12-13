@@ -21,6 +21,7 @@ idf_component_register(SRCS "main.c"
                             "control.c"
                             "ai.c"
                             "net.c"
+                            "secure_cmd.c"
                             "display.c"
                     INCLUDE_DIRS "."
                     EMBED_TXTFILES "certs/ca.crt" "certs/device.crt" "certs/device.key")
