@@ -71,6 +71,8 @@ if (-not $BrokerIP) {
         Where-Object { $_.IPAddress -notlike "169.254*" } | Select-Object -ExpandProperty IPAddress)
     if (-not $BrokerIP) { throw "IP Wi-Fi introuvable : preciser -BrokerIP" }
 }
+# Avec -File, "a,b" arrive en une seule chaine : on la decoupe.
+$BrokerIP = @($BrokerIP | ForEach-Object { $_ -split "," } | Where-Object { $_ })
 $san = @("DNS:localhost", "IP:127.0.0.1") + ($BrokerIP | ForEach-Object { "IP:$_" })
 Write-Host ("Certificat du broker, SAN = " + ($san -join ", ")) -ForegroundColor Cyan
 if (-not (Test-Path server.key)) { New-EcKey server.key }

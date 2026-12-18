@@ -45,7 +45,10 @@
 #define AUTO_START         0             /* 1 = demarrage auto 3 s apres la mise sous tension
                                             (secours sans reseau), 0 = par {"cmd":"start"} MQTT */
 #define PID_KP             0.004f        /* effort par tr/min d'erreur */
-#define PID_KI             0.0f          /* effort par (tr/min x s) */
+#define PID_KI             0.003f        /* effort par (tr/min x s). 18 dec. : en P seul, ecart
+                                            statique de ~80 tr/min (100 mesures pour 180 demandes,
+                                            duty bloque a 0,80 = 0,70 + 0,004 x 80 x 0,3). L'integrale
+                                            (bornee 0..1, anti-windup dans pid.c) l'annule. */
 #define PID_KD             0.0f
 
 /* ---- Detection des defauts (etape 2.5, verifiee par safety_task toutes les 10 ms) ----
