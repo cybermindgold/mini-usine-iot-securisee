@@ -11,6 +11,7 @@ void control_task(void *arg);  /* control.c : encodeur, PID, PWM moteur       */
 void ai_task(void *arg);       /* ai.c      : FFT, TinyML, indice de sante    */
 void net_task(void *arg);      /* net.c     : Wi-Fi, MQTT/TLS, commandes      */
 void display_task(void *arg);  /* display.c : OLED, LED, buzzer               */
+void collect_task(void *arg);  /* collect.c : mode collecte serie (lot 5.2)   */
 
 /* Valeurs publiees par control.c pour l'affichage (lecture seule ailleurs). */
 float control_get_setpoint_rpm(void);   /* consigne de vitesse, 0 = arret */

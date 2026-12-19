@@ -13,7 +13,7 @@ foreach(f ca.crt device.crt device.key)
     endif()
 endforeach()
 
-idf_component_register(SRCS "main.c"
+idf_component_register(SRCS "collect.c" "main.c"
                             "app_state.c"
                             "shared.c"
                             "safety.c"
@@ -23,5 +23,6 @@ idf_component_register(SRCS "main.c"
                             "net.c"
                             "secure_cmd.c"
                             "display.c"
+                            "collect.c"
                     INCLUDE_DIRS "."
                     EMBED_TXTFILES "certs/ca.crt" "certs/device.crt" "certs/device.key")

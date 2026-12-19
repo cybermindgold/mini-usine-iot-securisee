@@ -112,6 +112,11 @@
 #define DISPLAY_TASK_MS     200
 #define DISPLAY_TASK_STACK  4096
 
+/* Mode collecte (lot 5.2) : inactive tant que le PC n'envoie pas « collect 1 ». */
+#define COLLECT_TASK_CORE   0
+#define COLLECT_TASK_PRIO   4
+#define COLLECT_TASK_STACK  4096
+
 /* Sous-tache de sensor_task : le DS18B20 bloque ~800 ms par conversion,
  * on l'isole pour ne pas casser la periode de 20 ms de sensor_task. */
 #define TEMP_TASK_CORE      0

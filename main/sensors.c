@@ -251,6 +251,87 @@ static esp_err_t mpu6050_read(float acc[3], float gyro[3])
     return ESP_OK;
 }
 
+/* ===== MPU6050 : acquisition a 500 Hz par la FIFO (lot 5, etape 5.1) =====
+ * 50 Hz suffisent a la regulation, pas aux vibrations : un defaut sur le moteur (rapport
+ * 1:48, ~145 tr/s) ou ses harmoniques depasse vite 25 Hz. Nyquist : a 500 Hz, on voit
+ * jusqu'a 250 Hz. La puce mesure SEULE a ce rythme et range l'accelerometre dans sa FIFO
+ * (1024 octets = 170 echantillons = 340 ms) ; on la vide a chaque cycle de 20 ms
+ * (~10 echantillons, 60 octets). sensor_task reste ainsi le seul utilisateur du MPU6050.
+ *   CONFIG     (0x1A) = 1 : filtre anti-repliement ~184 Hz, gyro interne a 1 kHz
+ *   SMPLRT_DIV (0x19) = 1 : 1 kHz / (1 + 1) = 500 Hz
+ *   FIFO_EN    (0x23) = 0x08 : seulement l'accelerometre (6 octets : X, Y, Z poids fort d'abord)
+ *   USER_CTRL  (0x6A) = 0x40 : FIFO active (0x04 : la vider)
+ *   INT_STATUS (0x3A) bit 4 : FIFO_OFLOW_INT, debordement (remis a 0 par la lecture) */
+#define MPU_REG_SMPLRT_DIV 0x19
+#define MPU_REG_CONFIG     0x1A
+#define MPU_REG_FIFO_EN    0x23
+#define MPU_REG_INT_STATUS 0x3A
+#define MPU_REG_USER_CTRL  0x6A
+#define MPU_REG_FIFO_COUNT 0x72
+#define MPU_REG_FIFO_RW    0x74
+#define MPU_FIFO_SIZE      1024
+#define MPU_FIFO_MAX_READ  32          /* echantillons lus par cycle au maximum (192 octets) */
+
+static uint32_t s_fifo_overflows;       /* T5.1 : doit rester a 0 */
+
+static esp_err_t read_regs(uint8_t reg, uint8_t *buf, size_t len)
+{
+    return i2c_master_transmit_receive(s_mpu, &reg, 1, buf, len, 50);
+}
+
+static esp_err_t mpu6050_fifo_start(void)
+{
+    esp_err_t err = write_reg8(s_mpu, MPU_REG_CONFIG, 0x01);
+    if (err == ESP_OK) err = write_reg8(s_mpu, MPU_REG_SMPLRT_DIV, 0x01);
+    if (err == ESP_OK) err = write_reg8(s_mpu, MPU_REG_USER_CTRL, 0x04);    /* vider */
+    if (err == ESP_OK) err = write_reg8(s_mpu, MPU_REG_FIFO_EN, 0x08);
+    if (err == ESP_OK) err = write_reg8(s_mpu, MPU_REG_USER_CTRL, 0x40);    /* activer */
+    uint8_t st;
+    if (err == ESP_OK) err = read_regs(MPU_REG_INT_STATUS, &st, 1);         /* efface l'indicateur */
+    ESP_LOGI(TAG, "MPU6050 : FIFO a %d Hz (filtre 184 Hz) %s", VIB_RATE_HZ,
+             err == ESP_OK ? "OK" : esp_err_to_name(err));
+    return err;
+}
+
+/* Vide la FIFO dans le tampon circulaire. Renvoie le nombre d'echantillons lus, -1 si erreur. */
+static int mpu6050_fifo_drain(void)
+{
+    uint8_t st, cnt[2];
+    if (read_regs(MPU_REG_INT_STATUS, &st, 1) != ESP_OK ||
+        read_regs(MPU_REG_FIFO_COUNT, cnt, 2) != ESP_OK) {
+        return -1;
+    }
+    int count = (cnt[0] << 8) | cnt[1];
+    /* Debordement : les plus vieux octets ont ete ecrases, la FIFO n'est plus alignee
+     * sur 6 octets (on lirait Y a la place de X). On la vide et on repart proprement. */
+    if ((st & 0x10) || count >= MPU_FIFO_SIZE - 6) {
+        s_fifo_overflows++;
+        write_reg8(s_mpu, MPU_REG_USER_CTRL, 0x44);
+        return 0;
+    }
+    /* Un compteur non multiple de 6 n'est PAS une erreur : la puce ecrit les 6 octets d'un
+     * echantillon l'un apres l'autre, on a pu lire pendant l'ecriture (19 dec. : 5 fausses
+     * alertes en 60 s quand on vidait la FIFO dans ce cas). On ne lit que les echantillons
+     * complets ; les octets en cours restent pour le cycle suivant, l'alignement est garde. */
+    int n = count / 6;
+    if (n > MPU_FIFO_MAX_READ) n = MPU_FIFO_MAX_READ;
+    if (n == 0) return 0;
+
+    uint8_t b[MPU_FIFO_MAX_READ * 6];
+    if (read_regs(MPU_REG_FIFO_RW, b, n * 6) != ESP_OK) {   /* lecture en rafale de la FIFO */
+        return -1;
+    }
+    vib_sample_t s[MPU_FIFO_MAX_READ];
+    for (int i = 0; i < n; i++) {
+        const uint8_t *p = &b[6 * i];
+        s[i].x = (int16_t)((p[0] << 8) | p[1]);
+        s[i].y = (int16_t)((p[2] << 8) | p[3]);
+        s[i].z = (int16_t)((p[4] << 8) | p[5]);
+    }
+    vib_ring_push(s, n);
+    return n;
+}
+
 /* ===== DS18B20 : temperature du moteur (etape 1.6) =====
  * Bus 1-Wire sur PIN_ONEWIRE, pull-up 4,7 kohm externe.
  * Une conversion 12 bits bloque ~800 ms (vTaskDelay dans le composant) : si on l'appelait
@@ -381,12 +462,17 @@ void sensor_task(void *arg)
     if (mpu6050_calibrate() != ESP_OK) {
         ESP_LOGW(TAG, "MPU6050 : calibration ratee, valeurs non corrigees");
     }
+    if (mpu6050_fifo_start() != ESP_OK) {
+        ESP_LOGE(TAG, "MPU6050 : FIFO non demarree, pas de vibrations a 500 Hz");
+    }
     ESP_ERROR_CHECK(encoder_init());
     xTaskCreatePinnedToCore(temp_task, "temp", TEMP_TASK_STACK, NULL,
                             TEMP_TASK_PRIO, NULL, TEMP_TASK_CORE);
 
     sensor_data_t d = { 0 };
     TickType_t last = xTaskGetTickCount();
+    uint32_t t51_samples0 = vib_ring_total();             /* T5.1 : comptage sur 10 s */
+    int64_t  t51_t0 = esp_timer_get_time();
 
     while (1) {
         /* 1. Acquisition de tous les capteurs, a chaque cycle (20 ms) */
@@ -398,6 +484,9 @@ void sensor_task(void *arg)
             d.err |= SENSOR_ERR_INA226;
         }
         if (mpu6050_read(d.acc_g, d.gyro_dps) != ESP_OK) {
+            d.err |= SENSOR_ERR_MPU6050;
+        }
+        if (mpu6050_fifo_drain() < 0) {                       /* vibrations a 500 Hz */
             d.err |= SENSOR_ERR_MPU6050;
         }
         d.temp_c = s_temp_c;                                   /* derniere valeur de temp_task */
@@ -416,6 +505,17 @@ void sensor_task(void *arg)
                      d.acc_g[0], d.acc_g[1], d.acc_g[2],
                      d.gyro_dps[0], d.gyro_dps[1], d.gyro_dps[2],
                      d.temp_c, d.rpm, d.belt_mps, (unsigned long)d.err, busy_us);
+        }
+        /* T5.1 : echantillons recus en 10 s (attendu 5000 +- 1 %), debordements FIFO (attendu 0) */
+        if (esp_timer_get_time() - t51_t0 >= 10000000) {
+            int64_t now = esp_timer_get_time();
+            uint32_t tot = vib_ring_total();
+            float hz = (tot - t51_samples0) * 1e6f / (now - t51_t0);
+            ESP_LOGW(TAG, "T5.1 : %lu echantillons en %.2f s = %.1f Hz | debordements FIFO : %lu",
+                     (unsigned long)(tot - t51_samples0), (now - t51_t0) / 1e6f, hz,
+                     (unsigned long)s_fifo_overflows);
+            t51_samples0 = tot;
+            t51_t0 = now;
         }
         vTaskDelayUntil(&last, pdMS_TO_TICKS(SENSOR_TASK_MS));
     }

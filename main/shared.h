@@ -51,6 +51,25 @@ void sensor_data_publish(const sensor_data_t *d);
  * plusieurs taches peuvent donc lire la meme. false si aucune mesure publiee. */
 bool sensor_data_get(sensor_data_t *out);
 
+/* ---- Vibrations a 500 Hz (lot 5, etape 5.1) ----
+ * Le MPU6050 mesure seul a 500 Hz et range l'accelerometre dans sa FIFO interne ;
+ * sensor_task la vide toutes les 20 ms (~10 echantillons) et pousse ici.
+ * Tampon circulaire en PSRAM (24 Ko, ~8 s) : ecrivain unique (sensor_task, coeur 1),
+ * lecteur ai_task (coeur 0) qui copie la derniere fenetre. Valeurs brutes (16384 = 1 g). */
+#define VIB_RATE_HZ    500
+#define VIB_RING_LEN   4096
+
+typedef struct { int16_t x, y, z; } vib_sample_t;
+
+void vib_ring_push(const vib_sample_t *s, int n);          /* sensor_task uniquement */
+uint32_t vib_ring_total(void);                               /* echantillons recus depuis le demarrage */
+/* Copie les n derniers echantillons (les plus anciens d'abord) ; renvoie n, ou 0 s'il
+ * n'y en a pas encore assez. *end recoit le numero total du dernier copie + 1. */
+int vib_ring_latest(vib_sample_t *out, int n, uint32_t *end);
+/* Copie au plus n echantillons a partir du numero from (lecture en continu, collecte 5.2).
+ * Renvoie le nombre copie (0 : rien de neuf), ou -1 si from a deja ete ecrase. */
+int vib_ring_read(uint32_t from, vib_sample_t *out, int n);
+
 /* Cree le bus I2C, le mutex et la boite aux lettres. A appeler une seule fois, dans app_main. */
 esp_err_t shared_init(void);
 

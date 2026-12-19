@@ -49,6 +49,7 @@ void app_main(void)
     start_task(ai_task,      "ai",      AI_TASK_STACK,      AI_TASK_PRIO,      AI_TASK_CORE);
     start_task(net_task,     "net",     NET_TASK_STACK,     NET_TASK_PRIO,     NET_TASK_CORE);
     start_task(display_task, "display", DISPLAY_TASK_STACK, DISPLAY_TASK_PRIO, DISPLAY_TASK_CORE);
+    start_task(collect_task, "collect", COLLECT_TASK_STACK, COLLECT_TASK_PRIO, COLLECT_TASK_CORE);
 
-    ESP_LOGI(TAG, "6 taches lancees");
+    ESP_LOGI(TAG, "7 taches lancees (dont collect, inactive par defaut)");
 }

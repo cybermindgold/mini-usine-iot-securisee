@@ -17,3 +17,6 @@ pc/pki/*.ext
 .venv/
 __pycache__/
 flows_cred.json
+
+# Donnees de collecte du lot 5 (plusieurs Mo par fichier ; elles vivent dans Edge Impulse)
+pc/collect/data/
