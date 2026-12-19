@@ -23,6 +23,15 @@ typedef struct {
     float rpm;                     /* vitesse moyenne */
     float rpm_err;                 /* vitesse - consigne (moyennes) */
     uint32_t t_feat_us;            /* temps de calcul (fenetre de Hann + 3 FFT + features) */
+
+    /* Modele Edge Impulse (5.5) : sortie sur les 500 derniers echantillons de la fenetre */
+    bool  model_ok;                /* false : inference ratee ou pas encore faite */
+    float p[3];                    /* probabilites, dans l'ordre de hm_label() */
+    int   cls;                     /* indice de la classe la plus probable */
+    uint32_t t_prep_us;            /* preparation du tampon */
+    uint32_t t_dsp_us;             /* blocs Spectral + Flatten (mesure du SDK) */
+    uint32_t t_nn_us;              /* reseau de neurones (mesure du SDK) */
+    uint32_t t_inf_us;             /* appel hm_classify complet (T5.6) */
 } ai_features_t;
 
 /* Derniere fenetre calculee (copie). false si aucune encore. */

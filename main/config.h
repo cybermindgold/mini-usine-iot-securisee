@@ -101,7 +101,7 @@
 #define AI_TASK_CORE        0
 #define AI_TASK_PRIO        10
 #define AI_TASK_MS          500
-#define AI_TASK_STACK       8192
+#define AI_TASK_STACK       16384   /* 16 Ko : le SDK Edge Impulse (5.5) */
 
 #define NET_TASK_CORE       0
 #define NET_TASK_PRIO       8

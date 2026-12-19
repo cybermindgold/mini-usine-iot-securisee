@@ -6,7 +6,9 @@
  * (~1 s, recouvrement de 50 %), fenetre de Hann, FFT de 512 points (esp-dsp) sur X, Y, Z,
  * puis caracteristiques : RMS, crete, facteur de crete, energie par bande, pic principal,
  * courant et ecart de vitesse moyens.
- * A ajouter : inference (5.5), indice de sante lisse et decision (5.7).
+ * Etape 5.5 : en plus, inference du modele Edge Impulse (components/health_model) sur les
+ * 500 derniers echantillons de la meme fenetre, voir fill_model_input().
+ * A ajouter : indice de sante lisse et decision (5.7).
  *
  * Pourquoi des caracteristiques plutot que les 1536 valeurs brutes : le reseau apprend sur
  * ~40 nombres qui resument la fenetre, il est donc bien plus petit et demande moins de
@@ -19,16 +21,20 @@
 #include "freertos/task.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "esp_heap_caps.h"
 #include "esp_dsp.h"
 
 #include "config.h"
 #include "shared.h"
 #include "tasks.h"
 #include "ai.h"
+#include "ei_bridge.h"
 
 static const char *TAG = "ai";
 
-#define AI_SUB_MS      50                         /* lecture du courant et de la vitesse */
+#define AI_SUB_MS      20                         /* lecture du courant et de la vitesse :
+                                                     meme cadence que la collecte (collect.c) */
+#define AI_HIST_N      64                         /* 64 x 20 ms = 1,28 s > fenetre du modele */
 #define AI_LSB_G       16384.0f                   /* +-2 g */
 
 /* Bornes des bandes (Hz). Rouleau a 180 tr/min = 3 Hz ; moteur avant reducteur ~145 Hz. */
@@ -37,6 +43,18 @@ static const float AI_BAND_EDGES_HZ[AI_NB_BANDS + 1] = { 1, 5, 10, 20, 50, 100, 
 static float s_hann[AI_WIN_N];
 static float s_fft[2 * AI_WIN_N] __attribute__((aligned(16)));   /* complexe : re, im, re, im... */
 static vib_sample_t s_win[AI_WIN_N];
+
+/* Historique des lectures courant/vitesse. tot = vib_ring_total() au moment de la lecture :
+ * la lecture vaut pour tous les echantillons arrives avant (numero < tot), comme dans la
+ * collecte, ou chaque paquet d'echantillons recoit la lecture faite au moment de l'envoi. */
+typedef struct { uint32_t tot; float ma, rpm; } ai_hist_t;
+static ai_hist_t s_hist[AI_HIST_N];
+static int s_hist_head;                           /* prochaine case a ecrire */
+static int s_hist_n;                              /* cases remplies (<= AI_HIST_N) */
+
+/* Entree du modele : 500 x (ax, ay, az, mA, tr/min), unites brutes (g, mA, tr/min) comme
+ * dans les CSV d'entrainement. 10 Ko : statique, pas sur la pile. */
+static float s_in[HM_N_SAMPLES * HM_N_AXES];
 
 static portMUX_TYPE s_feat_mux = portMUX_INITIALIZER_UNLOCKED;
 static ai_features_t s_feat;
@@ -108,15 +126,50 @@ static void axis_features(int axis, ai_features_t *f)
     f->apeak_g[axis] = best_a;
 }
 
+static void hist_push(uint32_t tot, float ma, float rpm)
+{
+    s_hist[s_hist_head] = (ai_hist_t){ tot, ma, rpm };
+    s_hist_head = (s_hist_head + 1) % AI_HIST_N;
+    if (s_hist_n < AI_HIST_N) s_hist_n++;
+}
+
+/* Remplit s_in avec les HM_N_SAMPLES derniers echantillons de s_win (qui se termine au
+ * numero end - 1). Chaque echantillon recoit la premiere lecture faite APRES son arrivee
+ * (tot > numero), exactement comme collect.c. Les lectures et les echantillons sont tous
+ * deux ranges par ordre croissant : un seul curseur j qui avance suffit. */
+static void fill_model_input(uint32_t end)
+{
+    const int skip = AI_WIN_N - HM_N_SAMPLES;         /* 12 premiers echantillons ignores */
+    int oldest = (s_hist_head - s_hist_n + AI_HIST_N) % AI_HIST_N;
+    int j = 0;                                         /* rang dans l'historique, 0 = plus ancien */
+    for (int i = 0; i < HM_N_SAMPLES; i++) {
+        uint32_t num = end - HM_N_SAMPLES + i;         /* numero de l'echantillon */
+        while (j < s_hist_n - 1 &&
+               (int32_t)(s_hist[(oldest + j) % AI_HIST_N].tot - num) <= 0) {
+            j++;                                       /* cette lecture est arrivee avant lui */
+        }
+        const ai_hist_t *h = &s_hist[(oldest + j) % AI_HIST_N];
+        const vib_sample_t *v = &s_win[skip + i];
+        float *o = &s_in[i * HM_N_AXES];
+        o[0] = v->x / AI_LSB_G;
+        o[1] = v->y / AI_LSB_G;
+        o[2] = v->z / AI_LSB_G;
+        o[3] = h->ma;
+        o[4] = h->rpm;
+    }
+}
+
 void ai_task(void *arg)
 {
     ESP_ERROR_CHECK(dsps_fft2r_init_fc32(NULL, AI_WIN_N));   /* table des cosinus, une fois */
     dsps_wind_hann_f32(s_hann, AI_WIN_N);
     ESP_LOGI(TAG, "demarree (coeur %d, priorite %d) : fenetre %d echantillons a %d Hz, "
-             "toutes les %d ms - modele pas encore charge",
-             xPortGetCoreID(), uxTaskPriorityGet(NULL), AI_WIN_N, VIB_RATE_HZ, AI_TASK_MS);
+             "toutes les %d ms - modele : %s / %s / %s",
+             xPortGetCoreID(), uxTaskPriorityGet(NULL), AI_WIN_N, VIB_RATE_HZ, AI_TASK_MS,
+             hm_label(0), hm_label(1), hm_label(2));
 
-    const int subs_per_win = AI_TASK_MS / AI_SUB_MS;         /* 10 lectures par fenetre */
+    const int subs_per_win = AI_TASK_MS / AI_SUB_MS;         /* 25 lectures par fenetre */
+    float last_ma = 0.0f, last_rpm = 0.0f;
     float sum_ma = 0.0f, sum_rpm = 0.0f, sum_sp = 0.0f;
     int n_sub = 0;
     uint32_t seq = 0;
@@ -133,13 +186,21 @@ void ai_task(void *arg)
             sum_rpm += d.rpm;
             sum_sp += control_get_setpoint_rpm();
             n_sub++;
+            last_ma = d.current_ma;
+            last_rpm = d.rpm;
         }
         static int sub = 0;
-        if (++sub < subs_per_win) continue;
+        if (++sub < subs_per_win) {
+            hist_push(vib_ring_total(), last_ma, last_rpm);
+            continue;
+        }
         sub = 0;
 
         ai_features_t f = { 0 };
-        if (vib_ring_latest(s_win, AI_WIN_N, &f.end_sample) != AI_WIN_N) {
+        bool full = vib_ring_latest(s_win, AI_WIN_N, &f.end_sample) == AI_WIN_N;
+        /* La lecture de ce tour vaut jusqu'au dernier echantillon copie (end_sample) */
+        hist_push(full ? f.end_sample : vib_ring_total(), last_ma, last_rpm);
+        if (!full) {
             continue;                                         /* pas encore 1 s de donnees */
         }
         int64_t t0 = esp_timer_get_time();
@@ -156,6 +217,26 @@ void ai_task(void *arg)
         f.t_feat_us = (uint32_t)(esp_timer_get_time() - t0);
         f.seq = ++seq;
 
+        /* Inference (5.5). On mesure nous-memes l'appel complet (T5.6) ; le SDK donne en
+         * plus la part DSP et la part reseau. */
+        int64_t t1 = esp_timer_get_time();
+        fill_model_input(f.end_sample);
+        int64_t t2 = esp_timer_get_time();
+        hm_result_t r;
+        int err = hm_classify(s_in, &r);
+        int64_t t3 = esp_timer_get_time();
+        f.t_prep_us = (uint32_t)(t2 - t1);
+        f.t_inf_us = (uint32_t)(t3 - t2);
+        if (err == 0) {
+            f.model_ok = true;
+            memcpy(f.p, r.p, sizeof(f.p));
+            f.cls = r.best;
+            f.t_dsp_us = r.t_dsp_us;
+            f.t_nn_us = r.t_nn_us;
+        } else if (seq % 10 == 0) {
+            ESP_LOGW(TAG, "hm_classify : erreur %d", err);
+        }
+
         portENTER_CRITICAL(&s_feat_mux);
         s_feat = f;
         s_feat_ok = true;
@@ -171,6 +252,20 @@ void ai_task(void *arg)
                           "50-100 %.4f | 100-250 %.4f",
                      f.band_g[2][0], f.band_g[2][1], f.band_g[2][2],
                      f.band_g[2][3], f.band_g[2][4], f.band_g[2][5]);
+            if (f.model_ok) {
+                ESP_LOGI(TAG, "   modele : %s (%s %.2f | %s %.2f | %s %.2f) | prep %lu us, "
+                              "DSP %lu us, NN %lu us, total %lu us",
+                         hm_label(f.cls), hm_label(0), f.p[0], hm_label(1), f.p[1],
+                         hm_label(2), f.p[2], (unsigned long)f.t_prep_us,
+                         (unsigned long)f.t_dsp_us, (unsigned long)f.t_nn_us,
+                         (unsigned long)f.t_inf_us);
+            }
+            if (seq % 60 == 0) {                              /* memoire toutes les 30 s (T5.7) */
+                ESP_LOGI(TAG, "   RAM interne libre %u Ko (min %u Ko), pile ai restante %u o",
+                         (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
+                         (unsigned)(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024),
+                         (unsigned)uxTaskGetStackHighWaterMark(NULL));
+            }
         }
     }
 }
