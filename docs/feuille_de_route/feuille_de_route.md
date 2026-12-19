@@ -724,14 +724,15 @@ return msg;
 
 ### Classes à reconnaître
 
-Quatre classes, simulées de façon réversible sur le convoyeur :
+Trois classes, simulées de façon réversible sur le convoyeur :
 
 | Classe | Comment la produire | Signature attendue |
 | --- | --- | --- |
 | `normal` | bande vide puis chargée normalement, aux 3 vitesses de travail | référence |
 | `surcharge` | patin de friction ou poids important sur la bande | courant élevé, écart de vitesse |
 | `balourd` | petite masse (vis + écrou, pièce) collée sur un côté d'un rouleau | pic de vibration à la fréquence de rotation |
-| `desserrage` | vis de fixation du moteur ou du support dévissée d'un demi-tour | vibration large bande, chocs |
+
+Le desserrage (vis du moteur ou du support dévissée) était prévu comme quatrième classe ; il a été **abandonné** : le moteur est collé (super glue) dans une structure en carton, on ne pouvait pas reproduire ce jeu de façon fiable pour le jeu de test du J10. C'est une extension possible sur un montage vissé.
 
 ### Outils et bibliothèques
 
@@ -755,7 +756,7 @@ python pc\collect\collect.py --port COM13 --baud 921600 --label balourd --minute
 
 Pourquoi le port série et pas MQTT : 500 lignes par seconde passeraient par TLS et le broker pour rien ; la liaison USB est plus simple et sans perte. Le moniteur ESP-IDF doit être fermé pendant la collecte (port occupé).
 
-**5.3 — Plan de collecte (J9 après-midi).** Pour chaque classe, 5 minutes à chacune des 3 vitesses de travail, soit environ 15 minutes et 1 800 fenêtres par classe. Noter dans le journal la position exacte de la masse et le nombre de tours de desserrage, pour pouvoir refaire la même panne. Le **J10 au matin**, enregistrer une nouvelle session de 2 minutes par classe et par vitesse : ce sera le jeu de test réel.
+**5.3 — Plan de collecte (J9 après-midi).** Pour chaque classe, 5 minutes à chacune des 3 vitesses de travail, soit environ 15 minutes et 1 800 fenêtres par classe. Noter dans le journal la position exacte et la nature de la masse de balourd, ainsi que le réglage du frein de surcharge, pour pouvoir refaire la même panne. Le **J10 au matin**, enregistrer une nouvelle session de 2 minutes par classe et par vitesse : ce sera le jeu de test réel.
 
 **5.4 — Entraînement dans Edge Impulse (J10).** Dans le projet « mini-usine » :
 

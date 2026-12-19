@@ -4,7 +4,7 @@
  *
  * LED et buzzer selon l'etat de la machine :
  *   ARRET   : rouge clignotante     NORMAL : verte
- *   DEGRADE : orange                ALARME : rouge fixe + buzzer
+ *   DEGRADE : orange                ALARME : rouge fixe + bips saccades (buzzer_task)
  *
  * Ecran OLED SSD1306 128 x 64 (I2C 0x3C), 8 lignes de 21 caracteres, rafraichi toutes
  * les 600 ms : etat, vitesse, consigne, commande, tension/courant, temperature.
@@ -140,13 +140,54 @@ static void oled_render(machine_state_t st)
     oled_line(7, false, "RESEAU %s", net_txt[ns >= 0 && ns <= 2 ? ns : 0]);
 }
 
-/* ===== LED et buzzer ===== */
-static void leds_set(int green, int orange, int red, int buzzer)
+/* ===== Buzzer d'alarme : motif saccade =====
+ * Un son continu se confond vite avec un bruit de fond et finit par ne plus etre entendu ;
+ * un motif intermittent attire l'attention (principe des alarmes industrielles, ex. le
+ * signal d'evacuation ISO 8201 en salves de trois). Ici : trois bips courts puis une pause.
+ * Buzzer ACTIF (oscillateur integre) : il sonne le plus fort alimente en continu, donc on
+ * le commande en tout-ou-rien, sans PWM. Tache a part : display_task (200 ms) est trop
+ * lente pour des bips de 100 ms. Elle ne fait que lire l'etat, elle ne pilote rien. */
+#define BIP_ON_MS     110
+#define BIP_OFF_MS    70
+#define BIP_COUNT     3
+#define BIP_PAUSE_MS  420
+
+/* Attend ms millisecondes par tranches de 10 ms ; false des que l'ALARME est finie
+ * (le buzzer se tait aussitot apres l'acquittement). */
+static bool bip_wait(int ms)
+{
+    for (int t = 0; t < ms; t += 10) {
+        if (app_state_get() != STATE_ALARME) return false;
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+    return true;
+}
+
+static void buzzer_task(void *arg)
+{
+    while (1) {
+        gpio_set_level(PIN_BUZZER, 0);
+        if (app_state_get() != STATE_ALARME) {
+            vTaskDelay(pdMS_TO_TICKS(50));
+            continue;
+        }
+        bool on = true;
+        for (int i = 0; i < BIP_COUNT && on; i++) {
+            gpio_set_level(PIN_BUZZER, 1);
+            on = bip_wait(BIP_ON_MS);
+            gpio_set_level(PIN_BUZZER, 0);
+            on = on && bip_wait(BIP_OFF_MS);
+        }
+        if (on) bip_wait(BIP_PAUSE_MS);
+    }
+}
+
+/* ===== LED ===== */
+static void leds_set(int green, int orange, int red)
 {
     gpio_set_level(PIN_LED_GREEN, green);
     gpio_set_level(PIN_LED_ORANGE, orange);
     gpio_set_level(PIN_LED_RED, red);
-    gpio_set_level(PIN_BUZZER, buzzer);
 }
 
 void display_task(void *arg)
@@ -157,7 +198,12 @@ void display_task(void *arg)
         .mode = GPIO_MODE_OUTPUT,
     };
     ESP_ERROR_CHECK(gpio_config(&out));
-    leds_set(0, 0, 0, 0);
+    leds_set(0, 0, 0);
+    gpio_set_level(PIN_BUZZER, 0);
+    if (xTaskCreatePinnedToCore(buzzer_task, "buzzer", 2048, NULL, 4, NULL,
+                                DISPLAY_TASK_CORE) != pdPASS) {
+        ESP_LOGE(TAG, "tache buzzer non creee : alarme muette");
+    }
     ESP_LOGI(TAG, "demarree (coeur %d, priorite %d)", xPortGetCoreID(), uxTaskPriorityGet(NULL));
     bool oled_ok = oled_init();
 
@@ -169,10 +215,10 @@ void display_task(void *arg)
         blink = !blink;
         machine_state_t st = app_state_get();
         switch (st) {
-        case STATE_ARRET:   leds_set(0, 0, blink, 0); break;
-        case STATE_NORMAL:  leds_set(1, 0, 0, 0);     break;
-        case STATE_DEGRADE: leds_set(0, 1, 0, 0);     break;
-        case STATE_ALARME:  leds_set(0, 0, 1, 1);     break;
+        case STATE_ARRET:   leds_set(0, 0, blink); break;
+        case STATE_NORMAL:  leds_set(1, 0, 0);     break;
+        case STATE_DEGRADE: leds_set(0, 1, 0);     break;
+        case STATE_ALARME:  leds_set(0, 0, 1);     break;   /* + bips : buzzer_task */
         }
         if (oled_ok && ++cycles % OLED_EVERY == 0) {
             oled_render(st);

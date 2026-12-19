@@ -10,9 +10,8 @@
  *
  * Pourquoi des caracteristiques plutot que les 1536 valeurs brutes : le reseau apprend sur
  * ~40 nombres qui resument la fenetre, il est donc bien plus petit et demande moins de
- * donnees. Signatures attendues : balourd = pic a la frequence de rotation ; desserrage =
- * energie large bande et facteur de crete eleve (chocs) ; surcharge = courant eleve et
- * ecart de vitesse.
+ * donnees. Signatures attendues : balourd = pic a la frequence de rotation ; surcharge = courant eleve et
+ * ecart de vitesse. (Desserrage abandonne : moteur colle, panne non reproductible.)
  */
 #include <math.h>
 #include <string.h>
