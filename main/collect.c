@@ -22,6 +22,7 @@
  * Le PC verifie la somme et la continuite des numeros : une perte se voit.
  */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -37,6 +38,13 @@ static const char *TAG = "collect";
 #define COLLECT_UART      CONFIG_ESP_CONSOLE_UART_NUM
 #define COLLECT_PERIOD_MS 20
 #define COLLECT_MAX_N     32          /* echantillons par ligne au maximum (rattrapage) */
+
+static volatile bool s_on;            /* collecte en cours (ecrit ici, lu par ai_task) */
+
+bool collect_active(void)
+{
+    return s_on;
+}
 
 /* Lit les octets recus sans attendre ; renvoie true quand une ligne complete est prete. */
 static bool read_line(char *line, size_t len)
@@ -81,15 +89,22 @@ void collect_task(void *arg)
         char cmd[32];
         if (read_line(cmd, sizeof(cmd))) {
             if (strcmp(cmd, "collect 1") == 0 && !on) {
-                on = true;
+                on = s_on = true;
                 next = vib_ring_total();
                 lost = 0;
                 esp_log_level_set("*", ESP_LOG_WARN);   /* moins de texte melange aux donnees */
                 printf("#COLLECT ON %d Hz\n", VIB_RATE_HZ);
             } else if (strcmp(cmd, "collect 0") == 0 && on) {
-                on = false;
+                on = s_on = false;
                 printf("#COLLECT OFF perdus=%lu\n", (unsigned long)lost);
                 esp_log_level_set("*", ESP_LOG_INFO);
+            } else if (strncmp(cmd, "servo ", 6) == 0) {
+                /* Reglage de la barriere (« servo 90 », « servo off ») : machine a l'arret */
+                if (strcmp(cmd + 6, "off") == 0) {
+                    control_servo_off();
+                } else {
+                    control_servo_set((float)atof(cmd + 6));
+                }
             }
         }
         if (!on) continue;

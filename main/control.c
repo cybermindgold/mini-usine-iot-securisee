@@ -18,6 +18,7 @@
 #include "driver/ledc.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "esp_task_wdt.h"
 
 #include "pid.h"
 #include "config.h"
@@ -131,7 +132,6 @@ static esp_err_t servo_init(void)
 }
 
 /* angle de 0 a 180 deg -> largeur d'impulsion -> valeur LEDC */
-__attribute__((unused))   /* utilise par SERVO_TEST et, plus tard, par le tri des pieces */
 static void servo_set_angle(float deg)
 {
     if (deg < 0.0f)   deg = 0.0f;
@@ -141,6 +141,42 @@ static void servo_set_angle(float deg)
     ledc_set_duty(MOTOR_LEDC_MODE, SERVO_CH, duty);
     ledc_update_duty(MOTOR_LEDC_MODE, SERVO_CH);
     ESP_LOGI(TAG, "servo %.0f deg -> %.0f us -> LEDC %lu", deg, pulse_us, (unsigned long)duty);
+}
+
+/* Commandes « servo <angle> » et « servo off » du port serie (collect.c), pour regler la
+ * barriere. off : plus d'impulsion, le servo ne force plus (pas de bourdonnement ni de courant). */
+void control_servo_set(float deg)
+{
+    servo_set_angle(deg);
+}
+
+void control_servo_off(void)
+{
+    ledc_set_duty(MOTOR_LEDC_MODE, SERVO_CH, 0);
+    ledc_update_duty(MOTOR_LEDC_MODE, SERVO_CH);
+    ESP_LOGI(TAG, "servo relache");
+}
+
+/* Barriere d'alimentation (fiche 5.3) : ouverte en NORMAL, fermee dans tous les autres etats
+ * (DEGRADE : on ne charge pas une machine malade ; ARRET, ALARME : le tapis ne tourne pas).
+ * BARRIER_HOLD 1 : le servo tient sa position (le bras ne bouge pas si on le pousse). Sinon il est
+ * relache apres BARRIER_MOVE_MS : plus de bourdonnement ni de courant.
+ * Premier mouvement apres 3 s : son appel de courant perturbait le scan I2C au demarrage. */
+static void barrier_update(machine_state_t st, uint32_t cycles)
+{
+    static int pos = -1;                 /* -1 : inconnue, 0 : fermee, 1 : ouverte */
+    static uint32_t release_at;
+    if (cycles < 3000 / CONTROL_TASK_MS) return;
+    int want = (st == STATE_NORMAL);
+    if (want != pos) {
+        pos = want;
+        servo_set_angle(want ? BARRIER_OPEN_DEG : BARRIER_CLOSED_DEG);
+        release_at = BARRIER_HOLD ? 0 : cycles + BARRIER_MOVE_MS / CONTROL_TASK_MS;
+        ESP_LOGI(TAG, "barriere %s", want ? "OUVERTE" : "FERMEE");
+    } else if (release_at && cycles >= release_at) {
+        release_at = 0;
+        control_servo_off();
+    }
 }
 
 /* ===== Ventilateur (module L9110, tout-ou-rien avec hysteresis) =====
@@ -328,8 +364,10 @@ void control_task(void *arg)
 
     uint32_t cycles = 0;
     TickType_t last = xTaskGetTickCount();
+    watchdog_join();
 
     while (1) {
+        esp_task_wdt_reset();
         cycles++;
         machine_state_t st = app_state_get();
         bool motor_allowed = (st == STATE_NORMAL || st == STATE_DEGRADE);
@@ -341,6 +379,9 @@ void control_task(void *arg)
 #if !PID_TEST && !MOTOR_TEST_STEPS
         handle_commands(st);
         st = app_state_get();                  /* une commande a pu changer l'etat */
+#if !SERVO_TEST
+        barrier_update(st, cycles);
+#endif
         motor_allowed = (st == STATE_NORMAL || st == STATE_DEGRADE);
 
         /* Regulation de vitesse : consigne pleine en NORMAL, limitee en DEGRADE (2.7). */

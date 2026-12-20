@@ -94,7 +94,7 @@
 #define EI_CLASSIFIER_PROJECT_ID                 1184723
 #define EI_CLASSIFIER_PROJECT_OWNER              "AbdoulDjalilou"
 #define EI_CLASSIFIER_PROJECT_NAME               "Mini-Usine"
-#define EI_CLASSIFIER_PROJECT_DEPLOY_VERSION     1
+#define EI_CLASSIFIER_PROJECT_DEPLOY_VERSION     3
 // How many values the ML model expects, i.e. what the preprocessing (DSP) block outputs.
 #define EI_CLASSIFIER_NN_INPUT_FRAME_SIZE        409
 // Sample frames per inference (window size * frequency). For images: width * height.

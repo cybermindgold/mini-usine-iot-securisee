@@ -14,6 +14,7 @@
 #include "esp_attr.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "esp_task_wdt.h"
 
 #include "config.h"
 #include "app_state.h"
@@ -147,8 +148,10 @@ void safety_task(void *arg)
 
     int estop_count = 0, ack_count = 0, release_count = 0;
     TickType_t last = xTaskGetTickCount();
+    watchdog_join();
 
     while (1) {
+        esp_task_wdt_reset();
         bool estop_pressed = gpio_get_level(PIN_ESTOP) == 0;
         bool ack_pressed   = gpio_get_level(PIN_ACK_BUTTON) == 0;
 

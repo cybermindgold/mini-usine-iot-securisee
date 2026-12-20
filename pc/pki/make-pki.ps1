@@ -17,7 +17,8 @@
 param(
     [string[]]$BrokerIP,
     [string]$OpenSSL = "D:\Git\usr\bin\openssl.exe",
-    [string[]]$Clients = @("conv01", "nodered", "ids")
+    [string[]]$Clients = @("conv01", "nodered", "ids"),
+    [switch]$ClientsOnly      # ajoute des clients sans re-emettre server.crt (ex. conv02, attaque A4)
 )
 # "Continue" : OpenSSL ecrit ses messages normaux sur stderr ; les erreurs sont detectees
 # par le code de retour ($LASTEXITCODE) dans Invoke-OpenSSL.
@@ -66,6 +67,7 @@ subjectKeyIdentifier = hash
 }
 
 # --- 2. Certificat du broker -----------------------------------------------------------
+if (-not $ClientsOnly) {
 if (-not $BrokerIP) {
     $BrokerIP = @(Get-NetIPAddress -AddressFamily IPv4 -InterfaceAlias "Wi-Fi" -ErrorAction SilentlyContinue |
         Where-Object { $_.IPAddress -notlike "169.254*" } | Select-Object -ExpandProperty IPAddress)
@@ -82,6 +84,7 @@ keyUsage = critical, digitalSignature
 extendedKeyUsage = serverAuth
 subjectAltName = $($san -join ',')
 "@ 825
+}
 
 # --- 3. Certificats clients ------------------------------------------------------------
 foreach ($c in $Clients) {

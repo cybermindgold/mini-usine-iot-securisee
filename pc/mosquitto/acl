@@ -5,6 +5,7 @@
 
 # Appareils : ecrivent leurs mesures, lisent leurs commandes
 pattern write usine/%u/telemetry
+pattern write usine/%u/health
 pattern write usine/%u/state
 pattern write usine/%u/alarm
 pattern write usine/%u/status

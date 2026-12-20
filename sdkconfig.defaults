@@ -14,3 +14,14 @@ CONFIG_SPIRAM_MODE_OCT=y
 
 # Tick FreeRTOS a 1 kHz : periodes de 10 ms precises pour la tache de securite
 CONFIG_FREERTOS_HZ=1000
+
+# Chien de garde (2.6) : 1 s, redemarrage. Surveille safety, sensor et control, pas les taches
+# IDLE : une connexion TLS peut occuper le coeur 0 plus d'une seconde.
+CONFIG_ESP_TASK_WDT_PANIC=y
+CONFIG_ESP_TASK_WDT_TIMEOUT_S=1
+CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU0=n
+CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU1=n
+
+# Charge du processeur par tache (T7.2)
+CONFIG_FREERTOS_USE_TRACE_FACILITY=y
+CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS=y

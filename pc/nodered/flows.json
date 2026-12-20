@@ -79,7 +79,7 @@
         "type": "function",
         "z": "tab_lot3",
         "name": "telemetrie -> point InfluxDB",
-        "func": "// usine/<appareil>/telemetry -> l'appareil devient un TAG (indexe), les mesures des FIELDS.\nconst dev = msg.topic.split('/')[1];\nconst p = msg.payload;\nif (typeof p !== 'object' || p === null || typeof p.speed_rpm !== 'number') {\n    node.warn('telemetrie ignoree (format inattendu)');\n    return null;\n}\nconst fields = {\n    speed_rpm: p.speed_rpm,\n    setpoint_rpm: p.setpoint_rpm,\n    duty: p.duty,\n    current_ma: p.current_ma,\n    bus_v: p.bus_v,\n    fan: p.fan ? 1 : 0,\n    sensor_err: p.sensor_err,\n    state: p.state\n};\n// temp_c vaut null si le DS18B20 ne repond pas : un champ null serait refuse.\nif (typeof p.temp_c === 'number') fields.temp_c = p.temp_c;\n// horodatage de l'ESP32 (SNTP) s'il est connu, sinon InfluxDB met l'heure d'arrivee\nif (p.ts > 0) fields.time = new Date(p.ts);\nmsg.payload = [fields, { device: dev }];\nreturn msg;",
+        "func": "// usine/<appareil>/telemetry -> l'appareil devient un TAG (indexe), les mesures des FIELDS.\nconst dev = msg.topic.split('/')[1];\nconst p = msg.payload;\nif (typeof p !== 'object' || p === null || typeof p.speed_rpm !== 'number') {\n    node.warn('telemetrie ignoree (format inattendu)');\n    return null;\n}\nconst fields = {\n    speed_rpm: p.speed_rpm,\n    setpoint_rpm: p.setpoint_rpm,\n    duty: p.duty,\n    current_ma: p.current_ma,\n    bus_v: p.bus_v,\n    fan: p.fan ? 1 : 0,\n    sensor_err: p.sensor_err,\n    state: p.state\n};\n// temp_c vaut null si le DS18B20 ne repond pas : un champ null serait refuse.\nif (typeof p.temp_c === 'number') fields.temp_c = p.temp_c;\nfor (const k of ['heap_int', 'uptime_s']) {\n    if (typeof p[k] === 'number') fields[k] = p[k];\n}\n// horodatage de l'ESP32 (SNTP) s'il est connu, sinon InfluxDB met l'heure d'arrivee\nif (p.ts > 0) fields.time = new Date(p.ts);\nmsg.payload = [fields, { device: dev }];\nreturn msg;",
         "outputs": 1,
         "x": 380,
         "y": 100,
@@ -108,6 +108,60 @@
         "wires": []
     },
     {
+        "id": "in_health",
+        "type": "mqtt in",
+        "z": "tab_lot3",
+        "name": "usine/+/health",
+        "topic": "usine/+/health",
+        "qos": "0",
+        "datatype": "json",
+        "broker": "cfg_broker",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 140,
+        "y": 150,
+        "wires": [
+            [
+                "fn_health"
+            ]
+        ]
+    },
+    {
+        "id": "fn_health",
+        "type": "function",
+        "z": "tab_lot3",
+        "name": "sante -> point InfluxDB",
+        "func": "// usine/<appareil>/health -> measurement « health » (lot 5.8).\nconst dev = msg.topic.split('/')[1];\nconst p = msg.payload;\nif (typeof p !== 'object' || p === null || typeof p.hi !== 'number' || typeof p.p !== 'object' || p.p === null) {\n    node.warn('health ignore (format inattendu)');\n    return null;\n}\n// A l'arret ou au demarrage l'indice est gele : ne rien ecrire, plutot qu'une fausse mesure.\nnode.status({ fill: p.valid ? 'green' : 'grey', shape: 'dot', text: p.valid ? 'indice ' + p.hi : 'gele' });\nif (!p.valid) return null;\nconst fields = { hi: p.hi, level: p.level, class: String(p.class), t_inf_ms: p.t_inf_ms };\nfor (const [k, v] of Object.entries(p.p)) {\n    if (typeof v === 'number') fields['p_' + k] = v;\n}\nif (p.ts > 0) fields.time = new Date(p.ts);\nmsg.payload = [fields, { device: dev }];\nreturn msg;",
+        "outputs": 1,
+        "x": 380,
+        "y": 150,
+        "wires": [
+            [
+                "out_health"
+            ]
+        ]
+    },
+    {
+        "id": "out_health",
+        "type": "influxdb out",
+        "z": "tab_lot3",
+        "influxdb": "cfg_influx",
+        "name": "health",
+        "measurement": "health",
+        "precision": "",
+        "retentionPolicy": "",
+        "database": "",
+        "precisionV18FluxV20": "ms",
+        "retentionPolicyV18Flux": "",
+        "org": "Mini_Usine",
+        "bucket": "Mesures",
+        "x": 620,
+        "y": 150,
+        "wires": []
+    },
+    {
         "id": "in_events",
         "type": "mqtt in",
         "z": "tab_lot3",
@@ -124,7 +178,8 @@
         "y": 200,
         "wires": [
             [
-                "fn_events"
+                "fn_events",
+                "fn_alert"
             ]
         ]
     },
@@ -145,7 +200,8 @@
         "y": 260,
         "wires": [
             [
-                "fn_events"
+                "fn_events",
+                "fn_alert"
             ]
         ]
     },
@@ -370,5 +426,101 @@
         "x": 650,
         "y": 540,
         "wires": []
+    },
+    {
+        "id": "cmt_alert",
+        "type": "comment",
+        "z": "tab_lot3",
+        "name": "Lot 6.6 : alertes vers Telegram et Grafana",
+        "info": "",
+        "x": 230,
+        "y": 640,
+        "wires": []
+    },
+    {
+        "id": "in_ids",
+        "type": "mqtt in",
+        "z": "tab_lot3",
+        "name": "ids/alert",
+        "topic": "ids/alert",
+        "qos": "1",
+        "datatype": "json",
+        "broker": "cfg_broker",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 130,
+        "y": 680,
+        "wires": [
+            [
+                "fn_alert"
+            ]
+        ]
+    },
+    {
+        "id": "fn_alert",
+        "type": "function",
+        "z": "tab_lot3",
+        "name": "mise en forme + anti-spam",
+        "func": "// Lot 6.6 : met en forme les alertes et limite leur nombre (une par type toutes les 5 min).\n// Le jeton vient de l'environnement (TELEGRAM_TOKEN), jamais de flows.json.\nconst parts = msg.topic.split('/');\nconst p = msg.payload;\nif (typeof p !== 'object' || p === null) return null;\nlet key, icon, text, point = null;\nif (msg.topic === 'ids/alert') {\n    key = 'ids:' + p.type;\n    icon = '\\u{1F6E1}';\n    text = `IDS : ${p.type} (${p.client})\\n${p.detail}`;\n    // trace dans InfluxDB (toutes, meme celles que l'anti-spam n'envoie pas)\n    const f = { reason: `${p.type} : ${p.detail}` };\n    if (p.ts > 0) f.time = new Date(p.ts);\n    point = { payload: [f, { device: String(p.client), type: 'ids' }] };\n} else if (parts[2] === 'alarm') {\n    // cmd_rejected : c'est l'IDS qui alerte, a partir de 3 rejets en 1 min\n    if (p.type === 'cmd_rejected') return null;\n    key = parts[1] + ':' + (p.type === 'health' ? 'health' : 'alarme');\n    icon = p.type === 'health' ? '\\u{1F7E0}' : '\\u{1F6A8}';\n    text = (p.type === 'health' ? 'Maintenance' : 'ALARME') + ` ${parts[1]}\\n${p.reason}`;\n} else if (parts[2] === 'state' && p.state === 'DEGRADE' && p.from !== 'DEGRADE') {\n    key = parts[1] + ':degrade';\n    icon = '\\u{1F7E0}';\n    text = `${parts[1]} passe en DEGRADE\\n${p.reason}`;\n} else return null;\n\nconst now = Date.now(), last = flow.get('last_alert') || {}, held = flow.get('held') || {};\nif (now - (last[key] || 0) < 5 * 60 * 1000) {\n    held[key] = (held[key] || 0) + 1;\n    flow.set('held', held);\n    node.status({ fill: 'grey', shape: 'dot', text: `${key} : ${held[key]} retenue(s)` });\n    return [null, point];\n}\nif (held[key]) text += `\\n(+ ${held[key]} alerte(s) identique(s) depuis la derniere)`;\nlast[key] = now; delete held[key];\nflow.set('last_alert', last); flow.set('held', held);\n\nconst token = env.get('TELEGRAM_TOKEN'), chat = env.get('TELEGRAM_CHAT_ID');\nif (!token || !chat) {\n    node.status({ fill: 'yellow', shape: 'ring', text: 'Telegram non configure : ' + key });\n    return [null, point];\n}\nnode.status({ fill: 'green', shape: 'dot', text: 'envoye : ' + key });\nreturn [{ method: 'POST', url: `https://api.telegram.org/bot${token}/sendMessage`,\n          headers: { 'content-type': 'application/json' },\n          payload: { chat_id: chat, text: `${icon} ${text}` } }, point];",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 390,
+        "y": 680,
+        "wires": [
+            [
+                "http_telegram"
+            ],
+            [
+                "out_events"
+            ]
+        ]
+    },
+    {
+        "id": "http_telegram",
+        "type": "http request",
+        "z": "tab_lot3",
+        "name": "Telegram",
+        "method": "use",
+        "ret": "txt",
+        "paytoqs": "ignore",
+        "url": "",
+        "tls": "",
+        "persist": false,
+        "proxy": "",
+        "insecureHTTPParser": false,
+        "authType": "",
+        "senderr": false,
+        "headers": [],
+        "x": 620,
+        "y": 660,
+        "wires": [
+            [
+                "fn_tg_check"
+            ]
+        ]
+    },
+    {
+        "id": "fn_tg_check",
+        "type": "function",
+        "z": "tab_lot3",
+        "name": "reponse",
+        "func": "// Verifie la reponse de Telegram sans jamais afficher l'URL (elle contient le jeton).\nconst ok = msg.statusCode === 200;\nnode.status({ fill: ok ? 'green' : 'red', shape: 'dot', text: ok ? 'recu par Telegram' : 'echec, code ' + msg.statusCode });\nif (!ok) node.warn('Telegram : echec, code ' + msg.statusCode);\nreturn null;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 780,
+        "y": 660,
+        "wires": [
+            []
+        ]
     }
 ]

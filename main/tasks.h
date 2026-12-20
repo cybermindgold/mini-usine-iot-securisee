@@ -12,11 +12,25 @@ void ai_task(void *arg);       /* ai.c      : FFT, TinyML, indice de sante    */
 void net_task(void *arg);      /* net.c     : Wi-Fi, MQTT/TLS, commandes      */
 void display_task(void *arg);  /* display.c : OLED, LED, buzzer               */
 void collect_task(void *arg);  /* collect.c : mode collecte serie (lot 5.2)   */
+void perf_task(void *arg);     /* perf.c    : charge du processeur (lot 7)    */
+
+/* Chien de garde (2.6) : la tache appelante doit ensuite appeler esp_task_wdt_reset() a
+ * chaque tour. Plus d'une seconde sans appel = redemarrage, donc relais ouvert et ARRET. */
+void watchdog_join(void);
+/* Releve T5.1 / T1.12 de sensor_task, ecrit par perf_task toutes les 10 s (sensors.c). */
+void sensors_report(void);
+
+/* true pendant une collecte (« collect 1 » sur le port serie) : l'IA ne demande alors pas
+ * DEGRADE, sinon une panne enregistree a 180 tr/min finirait a 150. Les regles de
+ * safety.c (ALARME) restent actives. */
+bool collect_active(void);
 
 /* Valeurs publiees par control.c pour l'affichage (lecture seule ailleurs). */
 float control_get_setpoint_rpm(void);   /* consigne de vitesse, 0 = arret */
 float control_get_duty(void);           /* commande moteur appliquee, -1 a +1 */
 bool  control_get_fan_on(void);
+void  control_servo_set(float deg);    /* barriere : angle 0-180 deg */
+void  control_servo_off(void);         /* barriere : servo relache */
 
 /* Commandes recues du reseau (lot 3, etape 3.7). net_task les depose dans une file ;
  * control_task les applique. net_task ne touche JAMAIS au moteur ni au relais. */

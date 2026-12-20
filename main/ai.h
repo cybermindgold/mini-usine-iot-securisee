@@ -34,5 +34,22 @@ typedef struct {
     uint32_t t_inf_us;             /* appel hm_classify complet (T5.6) */
 } ai_features_t;
 
+/* Indice de sante (5.7), publie par ai_task a chaque fenetre. */
+typedef enum {
+    HEALTH_OK = 0,        /* indice >= 70, ou pas encore assez de mesures */
+    HEALTH_ALERTE,        /* < 70 depuis 10 s : alerte MQTT, voyant orange clignotant */
+    HEALTH_MAUVAIS,       /* < 40 depuis 10 s : DEGRADE demande */
+} health_level_t;
+
+typedef struct {
+    bool  valid;          /* false : machine a l'arret ou en demarrage, indice gele */
+    float hi;             /* indice lisse, 0 a 100 */
+    float hi_raw;         /* 100 x p(normal) de la derniere fenetre */
+    health_level_t level;
+    uint32_t seq;         /* fenetre correspondante */
+} ai_health_t;
+
+void ai_get_health(ai_health_t *out);
+
 /* Derniere fenetre calculee (copie). false si aucune encore. */
 bool ai_get_features(ai_features_t *out);

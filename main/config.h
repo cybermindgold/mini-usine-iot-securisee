@@ -70,6 +70,13 @@
 #define SERVO_MIN_US       500           /* impulsion pour 0 deg   */
 #define SERVO_MAX_US       2500          /* impulsion pour 180 deg */
 #define SERVO_TEST         0            /* 1 = balayage 0/90/180 deg (T2.3), 0 = normal */
+/* Barriere d'alimentation (fiche 5.3) : ouverte en NORMAL seulement. Angles choisis au montage. */
+#define BARRIER_OPEN_DEG   0.0f
+#define BARRIER_CLOSED_DEG 90.0f
+#define BARRIER_HOLD       0             /* 1 = le servo tient sa position : vibration a 27 Hz, Z 0,004 -> 0,15 g
+                                            au repos (20 dec.), plus que le balourd : inutilisable avec l IA.
+                                            0 = relache apres BARRIER_MOVE_MS */
+#define BARRIER_MOVE_MS    600           /* duree d'un mouvement (si BARRIER_HOLD 0) */
 #define PIN_FAN            GPIO_NUM_16   /* module ventilateur L9110 : INA ; INB a GND */
 #define FAN_ON_C           35.0f         /* le ventilateur demarre a partir de ...  */
 #define FAN_OFF_C          32.0f         /* ... et ne s'arrete qu'en dessous de (hysteresis) */
@@ -101,6 +108,9 @@
 #define AI_TASK_CORE        0
 #define AI_TASK_PRIO        10
 #define AI_TASK_MS          500
+/* Indice de sante (5.7). AI_TEST_FORCE_HI0 = 1 : indice brut force a 0 (T5.11 : la machine
+ * doit passer en DEGRADE, jamais en ALARME). */
+#define AI_TEST_FORCE_HI0   0
 #define AI_TASK_STACK       16384   /* 16 Ko : le SDK Edge Impulse (5.5) */
 
 #define NET_TASK_CORE       0

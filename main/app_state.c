@@ -73,6 +73,25 @@ bool app_state_request(machine_state_t target, const char *reason)
     return changed;
 }
 
+bool app_state_request_if(machine_state_t from, machine_state_t target, const char *reason)
+{
+    bool changed = false;
+
+    taskENTER_CRITICAL(&s_lock);
+    if (s_state == from && from != target && from != STATE_ALARME) {
+        s_state = target;
+        changed = true;
+    }
+    taskEXIT_CRITICAL(&s_lock);
+
+    if (changed) {
+        ESP_LOGW(TAG, "%s -> %s (%s)", app_state_name(from),
+                 app_state_name(target), reason ? reason : "-");
+        post_event(from, target, reason);
+    }
+    return changed;
+}
+
 bool app_state_acknowledge(void)
 {
     bool changed = false;

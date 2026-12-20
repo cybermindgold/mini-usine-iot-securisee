@@ -8,7 +8,9 @@
  * courant et ecart de vitesse moyens.
  * Etape 5.5 : en plus, inference du modele Edge Impulse (components/health_model) sur les
  * 500 derniers echantillons de la meme fenetre, voir fill_model_input().
- * A ajouter : indice de sante lisse et decision (5.7).
+ * Etape 5.7 : indice de sante lisse et decision, voir health_update(). L'IA ne peut que
+ * RALENTIR la machine (NORMAL -> DEGRADE), jamais l'arreter ni declencher l'ALARME : un
+ * modele peut se tromper, la securite reste aux regles simples de safety.c.
  *
  * Pourquoi des caracteristiques plutot que les 1536 valeurs brutes : le reseau apprend sur
  * ~40 nombres qui resument la fenetre, il est donc bien plus petit et demande moins de
@@ -29,6 +31,7 @@
 #include "tasks.h"
 #include "ai.h"
 #include "ei_bridge.h"
+#include "app_state.h"
 
 static const char *TAG = "ai";
 
@@ -55,6 +58,25 @@ static int s_hist_n;                              /* cases remplies (<= AI_HIST_
 /* Entree du modele : 500 x (ax, ay, az, mA, tr/min), unites brutes (g, mA, tr/min) comme
  * dans les CSV d'entrainement. 10 Ko : statique, pas sur la pile. */
 static float s_in[HM_N_SAMPLES * HM_N_AXES];
+
+/* ---- Indice de sante (5.7) ---- */
+#define HI_ALPHA       0.1f                       /* lissage : constante de temps ~10 fenetres = 5 s */
+#define HI_WARN        70.0f
+#define HI_BAD         40.0f
+#define HI_HOLD_WIN    (10000 / AI_TASK_MS)       /* 10 s = 20 fenetres consecutives */
+#define HI_SETTLE_WIN  (2000 / AI_TASK_MS)        /* fenetres ignorees apres un demarrage */
+#define HI_MIN_RPM     60.0f                      /* en dessous : pas de mesure (modele non appris) */
+
+static int s_normal_idx = -1;                     /* rang de « normal » dans les sorties */
+static portMUX_TYPE s_health_mux = portMUX_INITIALIZER_UNLOCKED;
+static ai_health_t s_health = { .hi = 100.0f };
+
+void ai_get_health(ai_health_t *out)
+{
+    portENTER_CRITICAL(&s_health_mux);
+    *out = s_health;
+    portEXIT_CRITICAL(&s_health_mux);
+}
 
 static portMUX_TYPE s_feat_mux = portMUX_INITIALIZER_UNLOCKED;
 static ai_features_t s_feat;
@@ -159,10 +181,55 @@ static void fill_model_input(uint32_t end)
     }
 }
 
+/* Une fenetre : mise a jour de l'indice, puis decision. */
+static void health_update(const ai_features_t *f)
+{
+    static int run_win;                    /* fenetres depuis que la machine tourne */
+    static int warn_n, bad_n;              /* fenetres consecutives sous 70 / sous 40 */
+    static float hi = 100.0f, raw = 100.0f;
+
+    machine_state_t st = app_state_get();
+    bool running = (st == STATE_NORMAL || st == STATE_DEGRADE);
+    if (!running) {
+        run_win = warn_n = bad_n = 0;      /* a l'arret : indice gele, compteurs remis a 0 */
+    } else {
+        run_win++;
+    }
+    if (run_win == 1) hi = 100.0f;         /* chaque demarrage repart de « sain » */
+
+    bool valid = running && run_win > HI_SETTLE_WIN && f->model_ok && f->rpm > HI_MIN_RPM;
+    if (valid) {
+        raw = 100.0f * f->p[s_normal_idx];
+#if AI_TEST_FORCE_HI0
+        raw = 0.0f;                        /* T5.11 */
+#endif
+        hi += HI_ALPHA * (raw - hi);       /* moyenne glissante exponentielle */
+        warn_n = hi < HI_WARN ? warn_n + 1 : 0;
+        bad_n  = hi < HI_BAD  ? bad_n + 1  : 0;
+    }
+    health_level_t level = bad_n >= HI_HOLD_WIN  ? HEALTH_MAUVAIS
+                         : warn_n >= HI_HOLD_WIN ? HEALTH_ALERTE : HEALTH_OK;
+
+    if (level == HEALTH_MAUVAIS && !collect_active() &&
+        app_state_request_if(STATE_NORMAL, STATE_DEGRADE, "indice de sante < 40 pendant 10 s (IA)")) {
+        ESP_LOGW(TAG, "indice %.0f : passage en DEGRADE (vitesse limitee)", hi);
+    }
+
+    portENTER_CRITICAL(&s_health_mux);
+    s_health = (ai_health_t){ valid, hi, raw, level, f->seq };
+    portEXIT_CRITICAL(&s_health_mux);
+}
+
 void ai_task(void *arg)
 {
     ESP_ERROR_CHECK(dsps_fft2r_init_fc32(NULL, AI_WIN_N));   /* table des cosinus, une fois */
     dsps_wind_hann_f32(s_hann, AI_WIN_N);
+    for (int i = 0; i < HM_N_LABELS; i++) {
+        if (strcmp(hm_label(i), "normal") == 0) s_normal_idx = i;
+    }
+    if (s_normal_idx < 0) {                /* export sans classe « normal » : pas d'indice */
+        ESP_LOGE(TAG, "classe « normal » absente du modele : indice de sante desactive");
+    }
     ESP_LOGI(TAG, "demarree (coeur %d, priorite %d) : fenetre %d echantillons a %d Hz, "
              "toutes les %d ms - modele : %s / %s / %s",
              xPortGetCoreID(), uxTaskPriorityGet(NULL), AI_WIN_N, VIB_RATE_HZ, AI_TASK_MS,
@@ -237,6 +304,8 @@ void ai_task(void *arg)
             ESP_LOGW(TAG, "hm_classify : erreur %d", err);
         }
 
+        if (s_normal_idx >= 0) health_update(&f);
+
         portENTER_CRITICAL(&s_feat_mux);
         s_feat = f;
         s_feat_ok = true;
@@ -260,6 +329,11 @@ void ai_task(void *arg)
                          (unsigned long)f.t_dsp_us, (unsigned long)f.t_nn_us,
                          (unsigned long)f.t_inf_us);
             }
+            ai_health_t h;
+            ai_get_health(&h);
+            static const char *const LVL[] = { "ok", "ALERTE", "MAUVAIS" };
+            ESP_LOGI(TAG, "   sante : indice %.0f (brut %.0f) %s%s", h.hi, h.hi_raw,
+                     LVL[h.level], h.valid ? "" : " - gele (arret ou demarrage)");
             if (seq % 60 == 0) {                              /* memoire toutes les 30 s (T5.7) */
                 ESP_LOGI(TAG, "   RAM interne libre %u Ko (min %u Ko), pile ai restante %u o",
                          (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),

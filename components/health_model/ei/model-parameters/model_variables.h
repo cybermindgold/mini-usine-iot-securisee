@@ -180,7 +180,7 @@ const ei_impulse_t impulse_1184723_1 = {
     .project_name = "Mini-Usine",
     .impulse_id = 1,
     .impulse_name = "Impulse #1",
-    .deploy_version = 1,
+    .deploy_version = 3,
 
     .nn_input_frame_size = 409,
     // note a sample is 1 value from EVERY channel

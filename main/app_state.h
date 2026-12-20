@@ -28,6 +28,11 @@ const char     *app_state_name(machine_state_t s);
  * app_state_acknowledge() le peut. Renvoie true si l'etat a change. */
 bool app_state_request(machine_state_t target, const char *reason);
 
+/* Comme app_state_request, mais seulement si l'etat actuel vaut from (comparer puis
+ * changer d'un bloc). Pour l'IA : NORMAL -> DEGRADE uniquement ; si la machine vient
+ * d'etre arretee, elle ne doit surtout pas repasser en DEGRADE (moteur autorise). */
+bool app_state_request_if(machine_state_t from, machine_state_t target, const char *reason);
+
 /* Acquittement local : ALARME -> ARRET. Renvoie true si l'alarme est levee. */
 bool app_state_acknowledge(void);
 

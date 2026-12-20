@@ -7,11 +7,13 @@
  *                     codeur PCNT (1.7), boite aux lettres (1.8).
  */
 #include <stdbool.h>
+#include <stdlib.h>
 #include <math.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "esp_task_wdt.h"
 #include "driver/gpio.h"
 #include "ds18b20.h"
 #include "onewire_bus.h"
@@ -339,28 +341,61 @@ static int mpu6050_fifo_drain(void)
  * 40 fois trop lentement pour l'IA. D'ou une tache a part, de basse priorite. */
 static volatile float s_temp_c = NAN;   /* NAN = « pas encore de mesure » */
 
+/* Une mesure. Au premier echec, on detruit le bus ; il est recree au tour suivant.
+ * Pourquoi : si DATA se debranche PENDANT une lecture, le canal RMT (le peripherique qui genere
+ * les impulsions 1-Wire) attend un front qui ne vient plus et refuse ensuite toute lecture,
+ * meme sonde rebranchee : il fallait redemarrer la carte (vu le 20 dec.). */
+static bool temp_read(float *t)
+{
+    static onewire_bus_handle_t    bus;
+    static ds18b20_device_handle_t ds;
+    if (bus == NULL) {
+        const onewire_bus_config_t bus_cfg = { .bus_gpio_num = PIN_ONEWIRE };
+        const onewire_bus_rmt_config_t rmt_cfg = { .max_rx_bytes = 10 };
+        if (onewire_new_bus_rmt(&bus_cfg, &rmt_cfg, &bus) != ESP_OK) {
+            bus = NULL;
+            return false;
+        }
+    }
+    const ds18b20_config_t ds_cfg = {};
+    if (ds == NULL && ds18b20_new_device_from_bus(bus, &ds_cfg, &ds) != ESP_OK) {
+        ds = NULL;
+    }
+    /* 0,0 C exactement = trame de zeros : DATA a la masse ou sonde sans alimentation. Le CRC de
+     * zeros vaut 0, donc le pilote l'accepte ; en interieur ce n'est jamais une vraie mesure. */
+    if (ds != NULL && ds18b20_trigger_temperature_conversion(ds) == ESP_OK &&
+        ds18b20_get_temperature(ds, t) == ESP_OK && *t != 0.0f) {
+        return true;
+    }
+    if (ds != NULL) {
+        ds18b20_del_device(ds);
+        ds = NULL;
+    }
+    onewire_bus_del(bus);
+    bus = NULL;
+    return false;
+}
+
 static void temp_task(void *arg)
 {
-    onewire_bus_handle_t bus;
-    const onewire_bus_config_t bus_cfg = { .bus_gpio_num = PIN_ONEWIRE };
-    const onewire_bus_rmt_config_t rmt_cfg = { .max_rx_bytes = 10 };
-    ds18b20_device_handle_t ds;
-    const ds18b20_config_t ds_cfg = {};
+    /* Sonde absente : les composants ecriraient 3 erreurs par seconde. On n'annonce nous-memes
+     * que les changements (perdue / retrouvee). */
+    static const char *quiet[] = { "rmt", "1-wire.rmt", "ds18b20" };
+    for (int i = 0; i < 3; i++) esp_log_level_set(quiet[i], ESP_LOG_NONE);
 
-    if (onewire_new_bus_rmt(&bus_cfg, &rmt_cfg, &bus) != ESP_OK ||
-        ds18b20_new_device_from_bus(bus, &ds_cfg, &ds) != ESP_OK) {
-        ESP_LOGE(TAG, "DS18B20 introuvable sur GPIO %d : verifier DATA et la 4,7 kohm", PIN_ONEWIRE);
-        vTaskDelete(NULL);
-    }
-    ESP_LOGI(TAG, "DS18B20 trouve (coeur %d, priorite %d)", xPortGetCoreID(), uxTaskPriorityGet(NULL));
-
+    int seen = -1;                       /* -1 : rien annonce, 0 : perdue, 1 : presente */
     while (1) {
-        float t;
-        if (ds18b20_trigger_temperature_conversion(ds) == ESP_OK &&
-            ds18b20_get_temperature(ds, &t) == ESP_OK) {
-            s_temp_c = t;
-        } else {
-            s_temp_c = NAN;              /* capteur debranche : on ne garde pas une vieille valeur */
+        float t = NAN;
+        bool ok = temp_read(&t);
+        s_temp_c = ok ? t : NAN;         /* sonde perdue : on ne garde pas une vieille valeur */
+        if (seen != ok) {
+            if (ok) {
+                ESP_LOGI(TAG, "DS18B20 presente : %.1f C", t);
+            } else {
+                ESP_LOGE(TAG, "DS18B20 muette sur GPIO %d : verifier VCC, GND, DATA et la 4,7 kohm"
+                              " (nouvel essai chaque seconde)", PIN_ONEWIRE);
+            }
+            seen = ok;
         }
         vTaskDelay(pdMS_TO_TICKS(TEMP_TASK_MS));
     }
@@ -450,6 +485,47 @@ static float encoder_rpm(void)
     return 60e6f / (period_us * ENCODER_SLOTS);           /* 60 s / duree d'un tour */
 }
 
+/* Regularite de la boucle : accumulee par sensor_task, relevee et remise a zero par
+ * sensors_report(). */
+typedef struct {
+    int64_t  dev_max, dev_sum;      /* ecart a 20 ms entre deux debuts de cycle, en us */
+    uint32_t n, late, busy_max;     /* cycles, cycles a plus de 1 ms, acquisition la plus longue */
+} sensor_stat_t;
+static sensor_stat_t s_stat;
+static portMUX_TYPE  s_stat_mux = portMUX_INITIALIZER_UNLOCKED;
+
+/* Appelee toutes les 10 s par perf_task (coeur 0, priorite 1), jamais par sensor_task. */
+void sensors_report(void)
+{
+    static uint32_t tot0;
+    static int64_t  t0;
+    taskENTER_CRITICAL(&s_stat_mux);
+    sensor_stat_t st = s_stat;
+    s_stat = (sensor_stat_t){ 0 };
+    taskEXIT_CRITICAL(&s_stat_mux);
+    uint32_t tot = vib_ring_total();
+    int64_t  now = esp_timer_get_time();
+
+    sensor_data_t d;
+    if (sensor_data_get(&d)) {
+        ESP_LOGI(TAG, "#%lu  %.3f V %.1f mA | a %+.2f %+.2f %+.2f g | %.2f C | %.1f tr/min | err 0x%lx",
+                 (unsigned long)d.seq, d.bus_v, d.current_ma, d.acc_g[0], d.acc_g[1], d.acc_g[2],
+                 d.temp_c, d.rpm, (unsigned long)d.err);
+    }
+    /* T5.1 : attendu 500 Hz +- 1 %, 0 debordement. Le 1er releve (demarrage) est ignore. */
+    if (t0 != 0) {
+        ESP_LOGW(TAG, "T5.1 : %lu echantillons en %.2f s = %.1f Hz | debordements FIFO : %lu",
+                 (unsigned long)(tot - tot0), (now - t0) / 1e6f, (tot - tot0) * 1e6f / (now - t0),
+                 (unsigned long)s_fifo_overflows);
+        ESP_LOGW(TAG, "T1.12 : %lu cycles, ecart a %d ms : moyen %lld us, max %lld us, %lu a plus de 1 ms"
+                      " | acquisition max %lu us",
+                 (unsigned long)st.n, SENSOR_TASK_MS, st.n ? st.dev_sum / st.n : 0, st.dev_max,
+                 (unsigned long)st.late, (unsigned long)st.busy_max);
+    }
+    tot0 = tot;
+    t0 = now;
+}
+
 void sensor_task(void *arg)
 {
     ESP_LOGI(TAG, "demarree (coeur %d, priorite %d)", xPortGetCoreID(), uxTaskPriorityGet(NULL));
@@ -471,23 +547,41 @@ void sensor_task(void *arg)
 
     sensor_data_t d = { 0 };
     TickType_t last = xTaskGetTickCount();
-    uint32_t t51_samples0 = vib_ring_total();             /* T5.1 : comptage sur 10 s */
-    int64_t  t51_t0 = esp_timer_get_time();
+    int64_t  prev = 0;                                    /* T1.12 / T5.8 : ecart a 20 ms */
+    watchdog_join();
 
     while (1) {
+        esp_task_wdt_reset();
         /* 1. Acquisition de tous les capteurs, a chaque cycle (20 ms) */
         int64_t t0 = esp_timer_get_time();
+        if (prev != 0) {
+            int64_t dev = llabs(t0 - prev - SENSOR_TASK_MS * 1000);
+            taskENTER_CRITICAL(&s_stat_mux);
+            if (dev > s_stat.dev_max) s_stat.dev_max = dev;
+            if (dev >= 1000) s_stat.late++;
+            s_stat.dev_sum += dev;
+            s_stat.n++;
+            taskEXIT_CRITICAL(&s_stat_mux);
+        }
+        prev = t0;
         d.seq++;
         d.t_us = t0;
         d.err = 0;
-        if (ina226_read(&d.bus_v, &d.current_ma) != ESP_OK) {
-            d.err |= SENSOR_ERR_INA226;
-        }
-        if (mpu6050_read(d.acc_g, d.gyro_dps) != ESP_OK) {
-            d.err |= SENSOR_ERR_MPU6050;
-        }
-        if (mpu6050_fifo_drain() < 0) {                       /* vibrations a 500 Hz */
-            d.err |= SENSOR_ERR_MPU6050;
+        /* Mutex (et non le seul verrou du pilote) : voir oled_flush(), inversion de priorite.
+         * Attente bornee : une tache temps reel ne bloque jamais sans limite. */
+        if (xSemaphoreTake(g_i2c_mutex, pdMS_TO_TICKS(50)) == pdTRUE) {
+            if (ina226_read(&d.bus_v, &d.current_ma) != ESP_OK) {
+                d.err |= SENSOR_ERR_INA226;
+            }
+            if (mpu6050_read(d.acc_g, d.gyro_dps) != ESP_OK) {
+                d.err |= SENSOR_ERR_MPU6050;
+            }
+            if (mpu6050_fifo_drain() < 0) {                   /* vibrations a 500 Hz */
+                d.err |= SENSOR_ERR_MPU6050;
+            }
+            xSemaphoreGive(g_i2c_mutex);
+        } else {
+            d.err |= SENSOR_ERR_INA226 | SENSOR_ERR_MPU6050;
         }
         d.temp_c = s_temp_c;                                   /* derniere valeur de temp_task */
         d.rpm = encoder_rpm();
@@ -495,28 +589,15 @@ void sensor_task(void *arg)
 
         /* 2. Publication dans la boite aux lettres : copie d'un bloc, ecrase l'ancienne */
         sensor_data_publish(&d);
-        int64_t busy_us = esp_timer_get_time() - t0;
 
-        /* 3. Trace toutes les 2 s, avec le temps d'acquisition (budget : 20 000 us) */
-        if (d.seq % (2000 / SENSOR_TASK_MS) == 0) {
-            ESP_LOGI(TAG, "#%lu  %.3f V %.1f mA | a %+.2f %+.2f %+.2f g | w %+.1f %+.1f %+.1f deg/s"
-                          " | %.2f C | %.1f tr/min %.3f m/s | err 0x%lx | %lld us",
-                     (unsigned long)d.seq, d.bus_v, d.current_ma,
-                     d.acc_g[0], d.acc_g[1], d.acc_g[2],
-                     d.gyro_dps[0], d.gyro_dps[1], d.gyro_dps[2],
-                     d.temp_c, d.rpm, d.belt_mps, (unsigned long)d.err, busy_us);
-        }
-        /* T5.1 : echantillons recus en 10 s (attendu 5000 +- 1 %), debordements FIFO (attendu 0) */
-        if (esp_timer_get_time() - t51_t0 >= 10000000) {
-            int64_t now = esp_timer_get_time();
-            uint32_t tot = vib_ring_total();
-            float hz = (tot - t51_samples0) * 1e6f / (now - t51_t0);
-            ESP_LOGW(TAG, "T5.1 : %lu echantillons en %.2f s = %.1f Hz | debordements FIFO : %lu",
-                     (unsigned long)(tot - t51_samples0), (now - t51_t0) / 1e6f, hz,
-                     (unsigned long)s_fifo_overflows);
-            t51_samples0 = tot;
-            t51_t0 = now;
-        }
+        /* 3. Temps d'acquisition (budget : 20 000 us). Aucun ESP_LOG dans cette boucle : une
+         * ligne de 140 caracteres bloque ~12 ms a 115 200 bauds. sensors_report() ecrit a
+         * notre place. */
+        uint32_t busy = (uint32_t)(esp_timer_get_time() - t0);
+        taskENTER_CRITICAL(&s_stat_mux);
+        if (busy > s_stat.busy_max) s_stat.busy_max = busy;
+        taskEXIT_CRITICAL(&s_stat_mux);
+
         vTaskDelayUntil(&last, pdMS_TO_TICKS(SENSOR_TASK_MS));
     }
 }

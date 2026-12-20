@@ -6,6 +6,8 @@
  *                 dans app_main avant le lancement des taches.
  *   g_i2c_mutex : a prendre pour une SEQUENCE de plusieurs echanges qui ne
  *                 doit pas etre coupee (ex. lire le compteur FIFO puis la FIFO).
+ *                 C'est aussi lui qui evite l'inversion de priorite entre l'ecran
+ *                 et les capteurs (heritage de priorite, voir oled_flush()).
  *                 Un echange isole n'en a pas besoin : le pilote I2C
  *                 d'ESP-IDF serialise deja chaque transaction
  * Partie melanger avec HC-020k

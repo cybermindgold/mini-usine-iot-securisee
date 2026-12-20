@@ -7,8 +7,10 @@
  * ca.crt et se presente avec device.crt / device.key (CN = DEVICE_ID, utilise par l'ACL).
  * Aucun repli en clair : une URI mqtt:// est refusee.
  *   usine/<id>/telemetry  ESP32 -> PC  QoS 0          mesures, 1 par seconde
+ *   usine/<id>/health     ESP32 -> PC  QoS 0          indice de sante, 1 par seconde (5.8)
  *   usine/<id>/state      ESP32 -> PC  QoS 1, retenu  etat de la machine et raison
- *   usine/<id>/alarm      ESP32 -> PC  QoS 1          passage en ALARME
+ *   usine/<id>/alarm      ESP32 -> PC  QoS 1          passage en ALARME, commande rejetee
+ *                                                     ou alerte de l'indice de sante
  *   usine/<id>/status     LWT / ESP32  QoS 1, retenu  online / offline
  *   usine/<id>/cmd        PC -> ESP32  QoS 1          {"cmd":"start"|"stop"|"setpoint",
  *                                                      "value":150,"ts":..,"nonce":..,"mac":..}
@@ -36,6 +38,8 @@
 #include "app_state.h"
 #include "shared.h"
 #include "tasks.h"
+#include "ai.h"
+#include "ei_bridge.h"
 
 static const char *TAG = "net";
 
@@ -270,7 +274,50 @@ static void publish_telemetry(void)
     cJSON_AddBoolToObject(r, "fan", control_get_fan_on());
     cJSON_AddStringToObject(r, "state", app_state_name(app_state_get()));
     cJSON_AddNumberToObject(r, "sensor_err", d.err);
+    /* Endurance (7.2) : une fuite memoire ou un redemarrage se voient dans Grafana */
+    cJSON_AddNumberToObject(r, "heap_int", heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+    cJSON_AddNumberToObject(r, "uptime_s", (double)(esp_timer_get_time() / 1000000));
     publish_json(TOPIC("telemetry"), r, 0, 0);
+}
+
+/* Indice de sante et sortie du modele (5.8). valid = false a l'arret et pendant le
+ * demarrage : l'indice est alors gele, et la classe sans signification. Les probabilites
+ * sont nommees plutot que rangees dans un tableau : l'ordre des classes vient de l'export
+ * Edge Impulse et peut changer avec un nouveau modele. */
+static void publish_health(void)
+{
+    static health_level_t last_level = HEALTH_OK;
+    ai_features_t f;
+    ai_health_t h;
+    if (!ai_get_features(&f) || !f.model_ok) {
+        return;
+    }
+    ai_get_health(&h);
+
+    cJSON *r = cJSON_CreateObject();
+    cJSON_AddNumberToObject(r, "ts", (double)now_ms());
+    cJSON_AddNumberToObject(r, "hi", round_to(h.hi, 10));
+    cJSON_AddBoolToObject(r, "valid", h.valid);
+    cJSON_AddNumberToObject(r, "level", h.level);
+    cJSON_AddStringToObject(r, "class", hm_label(f.cls));
+    cJSON *p = cJSON_AddObjectToObject(r, "p");
+    for (int i = 0; i < HM_N_LABELS; i++) {
+        cJSON_AddNumberToObject(p, hm_label(i), round_to(f.p[i], 100));
+    }
+    cJSON_AddNumberToObject(r, "t_inf_ms", round_to(f.t_inf_us / 1000.0f, 10));
+    publish_json(TOPIC("health"), r, 0, 0);
+
+    /* Une seule alerte, au moment ou l'indice quitte le niveau OK */
+    if (h.level != HEALTH_OK && last_level == HEALTH_OK) {
+        cJSON *a = cJSON_CreateObject();
+        cJSON_AddNumberToObject(a, "ts", (double)now_ms());
+        cJSON_AddStringToObject(a, "type", "health");
+        char txt[64];
+        snprintf(txt, sizeof(txt), "indice de sante bas : %.0f (%s)", h.hi, hm_label(f.cls));
+        cJSON_AddStringToObject(a, "reason", txt);
+        publish_json(TOPIC("alarm"), a, 1, 0);
+    }
+    last_level = h.level;
 }
 
 /* Commande refusee : journal + message sur usine/<id>/alarm (l'IDS du lot 6 les compte).
@@ -343,6 +390,26 @@ static void handle_cmd(const char *data, int len)
     }
 }
 
+/* Raison publiee avec l'etat a chaque connexion. La premiere depuis le demarrage donne la
+ * cause du redemarrage (7.2) : un chien de garde ou une chute de tension ne passent pas
+ * inapercus. */
+static const char *connect_reason(void)
+{
+    static bool first = true;
+    if (!first) return "reconnexion MQTT";
+    first = false;
+    switch (esp_reset_reason()) {
+    case ESP_RST_POWERON:  return "demarrage : mise sous tension";
+    case ESP_RST_SW:       return "demarrage : redemarrage logiciel";
+    case ESP_RST_PANIC:    return "demarrage : PLANTAGE logiciel";
+    case ESP_RST_INT_WDT:
+    case ESP_RST_TASK_WDT:
+    case ESP_RST_WDT:      return "demarrage : CHIEN DE GARDE";
+    case ESP_RST_BROWNOUT: return "demarrage : CHUTE DE TENSION";
+    default:               return "demarrage : reset (bouton ou flash)";
+    }
+}
+
 /* ===== MQTT (etape 3.5) ===== */
 static void mqtt_event_handler(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
@@ -357,7 +424,7 @@ static void mqtt_event_handler(void *arg, esp_event_base_t base, int32_t id, voi
         ESP_LOGW(TAG, "T4.3/T4.5 : MQTT connecte en mTLS a %s en %lld ms (TCP + TLS + CONNECT)",
                  MQTT_URI, (long long)((esp_timer_get_time() - s_connect_t0) / 1000));
         esp_mqtt_client_publish(s_mqtt, TOPIC("status"), "online", 0, 1, 1);
-        publish_state(app_state_get(), app_state_get(), "connexion MQTT");
+        publish_state(app_state_get(), app_state_get(), connect_reason());
         esp_mqtt_client_subscribe(s_mqtt, TOPIC("cmd"), 1);
         break;
     case MQTT_EVENT_DISCONNECTED:
@@ -445,6 +512,7 @@ void net_task(void *arg)
         ticks++;
         if (ticks % 10 == 0 && s_mqtt_ok) {          /* toutes les secondes */
             publish_telemetry();
+            publish_health();
         }
         if (ticks % 600 == 0) {                       /* T3.13 : fuite memoire ? */
             /* Le total inclut les 8 Mo de PSRAM : la RAM interne seule et le minimum atteint

@@ -51,5 +51,7 @@ void app_main(void)
     start_task(display_task, "display", DISPLAY_TASK_STACK, DISPLAY_TASK_PRIO, DISPLAY_TASK_CORE);
     start_task(collect_task, "collect", COLLECT_TASK_STACK, COLLECT_TASK_PRIO, COLLECT_TASK_CORE);
 
-    ESP_LOGI(TAG, "7 taches lancees (dont collect, inactive par defaut)");
+    start_task(perf_task,    "perf",    4096, 1, 0);
+
+    ESP_LOGI(TAG, "8 taches lancees (dont collect, inactive par defaut)");
 }

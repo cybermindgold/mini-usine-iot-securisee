@@ -29,6 +29,8 @@
 
 #include "config.h"
 #include "app_state.h"
+#include "ai.h"
+#include "ei_bridge.h"
 #include "shared.h"
 #include "tasks.h"
 #include "font5x7.h"
@@ -106,10 +108,19 @@ static void oled_line(int line, bool invert, const char *fmt, ...)
     }
 }
 
+/* Une ligne occupe le bus I2C ~3 ms. g_i2c_mutex evite une INVERSION DE PRIORITE (T1.12, vue le
+ * 20 dec.) : le verrou du pilote est un semaphore binaire, sans heritage. Quand ai_task
+ * (priorite 10, meme coeur) interrompait display_task (5) au milieu d'une ligne, le bus restait
+ * pris pendant ses ~27 ms de calcul et sensor_task (20) attendait. Avec un mutex, display_task
+ * herite de la priorite 20 tant que sensor_task attend : elle finit sa ligne avant l'IA.
+ * La pause apres chaque ligne laisse passer les capteurs. */
 static void oled_flush(void)
 {
     for (int p = 0; p < OLED_LINES; p++) {
+        xSemaphoreTake(g_i2c_mutex, portMAX_DELAY);
         esp_lcd_panel_draw_bitmap(s_panel, 0, p * 8, OLED_W, p * 8 + 8, s_fb[p]);
+        xSemaphoreGive(g_i2c_mutex);
+        vTaskDelay(pdMS_TO_TICKS(5));
     }
 }
 
@@ -134,7 +145,16 @@ static void oled_render(machine_state_t st)
     } else {
         oled_line(5, false, "TEMP %4.1fC  VENT %s", d.temp_c, control_get_fan_on() ? "ON" : "OFF");
     }
-    oled_line(6, false, d.err ? "ERREUR CAPTEUR 0X%X" : "IA : -- (LOT 5)", (unsigned)d.err);
+    ai_health_t h;
+    ai_features_t f;
+    ai_get_health(&h);
+    if (d.err) {
+        oled_line(6, false, "ERREUR CAPTEUR 0X%X", (unsigned)d.err);
+    } else if (h.valid && ai_get_features(&f)) {
+        oled_line(6, false, "SANTE %3.0f  %s", h.hi, hm_label(f.cls));
+    } else {
+        oled_line(6, false, "SANTE ---");              /* arret ou demarrage */
+    }
     static const char *const net_txt[] = { "HORS LIGNE", "WI-FI OK, MQTT --", "WI-FI + MQTT OK" };
     int ns = net_get_status();
     oled_line(7, false, "RESEAU %s", net_txt[ns >= 0 && ns <= 2 ? ns : 0]);
@@ -216,7 +236,13 @@ void display_task(void *arg)
         machine_state_t st = app_state_get();
         switch (st) {
         case STATE_ARRET:   leds_set(0, 0, blink); break;
-        case STATE_NORMAL:  leds_set(1, 0, 0);     break;
+        case STATE_NORMAL: {
+            /* Alerte de l'IA (indice < 70 depuis 10 s) : vert + orange clignotant (5.7) */
+            ai_health_t h;
+            ai_get_health(&h);
+            leds_set(1, h.level != HEALTH_OK && blink, 0);
+            break;
+        }
         case STATE_DEGRADE: leds_set(0, 1, 0);     break;
         case STATE_ALARME:  leds_set(0, 0, 1);     break;   /* + bips : buzzer_task */
         }

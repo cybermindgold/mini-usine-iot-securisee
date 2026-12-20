@@ -24,3 +24,7 @@ pc/collect/segments/
 
 # Export Edge Impulse (zip genere, 6 Mo) : non versionne
 *.zip
+
+# IDS (lot 6) : modele regenere par train_ids.py, journal des alertes local
+pc/ids/iforest.joblib
+pc/ids/data/alertes.csv
