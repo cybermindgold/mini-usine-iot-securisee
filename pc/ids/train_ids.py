@@ -3,8 +3,9 @@
 Un modele par client : nodered n'envoie que quelques commandes et conv01 deux messages par
 seconde ; melanges, l'un paraitrait toujours anormal a cote de l'autre.
 
-Les 20 % derniers enregistrements ne servent pas a l'entrainement : ils donnent une premiere
-estimation des fausses alertes (la vraie est T6.2, sur un autre jour).
+Un bloc de 5 min sur 5 (20 %) ne sert pas a l'entrainement : il donne une premiere estimation
+des fausses alertes (la vraie est T6.2, sur un autre jour). Des blocs repartis sur tout le fichier,
+et non les 20 % de la fin, pour que chaque mode (moteur arrete, moteur en marche) soit appris.
 """
 import joblib
 import pandas as pd
@@ -12,6 +13,7 @@ from sklearn.ensemble import IsolationForest
 
 from ids import ANOMALY_WINDOWS, FEATURES, MODEL, NORMAL_CSV, WINDOW_S
 
+BLOC = 30         # 30 fenetres de 10 s = 5 min
 MARGE = 0.02      # en plus de contamination : une fenetre doit etre nettement anormale
 
 df = pd.read_csv(NORMAL_CSV)
@@ -20,8 +22,8 @@ for who, d in df.groupby("client"):
     if len(d) < 60:
         print(f"{who} : {len(d)} fenetres seulement, pas de modele (regles seules)")
         continue
-    n = int(0.8 * len(d))
-    train, test = d[FEATURES].iloc[:n], d[FEATURES].iloc[n:]
+    bloc = (pd.Series(range(len(d)), index=d.index) // BLOC) % 5 == 4
+    train, test = d.loc[~bloc, FEATURES], d.loc[bloc, FEATURES]
     cols = [c for c in FEATURES if train[c].nunique() > 1]     # une colonne constante n'apprend rien
     if not cols:
         print(f"{who} : trafic constant, pas de modele (regles seules)")

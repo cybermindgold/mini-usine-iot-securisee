@@ -1,0 +1,16 @@
+Complement - 50 connexions avec un faux certificat en 30 s
+Date : 2026-12-20 21:40:32, broker localhost:8883
+
+[mTLS] connexions avec le faux certificat
+    attendu : 0 acceptee
+    obtenu  : 0 acceptee(s) sur 50  -> OK
+[T6.5] detection « tls_fail » par l'IDS
+    attendu : alerte en moins de 30 s
+    obtenu  : 10.5 s : 5 connexions TLS refusees en 60 s  -> OK
+
+Essai | Attaque                            | Attendu                 | Obtenu                                     | Resultat
+----- | ---------------------------------- | ----------------------- | ------------------------------------------ | --------
+mTLS  | connexions avec le faux certificat | 0 acceptee              | 0 acceptee(s) sur 50                       | OK      
+T6.5  | detection « tls_fail » par l'IDS   | alerte en moins de 30 s | 10.5 s : 5 connexions TLS refusees en 60 s | OK      
+
+2/2 attaques bloquees comme prevu

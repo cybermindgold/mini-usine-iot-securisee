@@ -1,0 +1,12 @@
+T6.2 - Fausses alertes de l'IDS sur 30 min de fonctionnement normal (21/12/2026)
+
+Essai 1 (10:41 -> 11:11), modele appris sur 8 h de trafic moteur ARRETE (ids_normal_nuit_arret.csv, 2879 fenetres conv01)
+  START ~10:44, STOP ~10:57 : 10 alertes "anomaly" conv01 entre 10:45 et 10:56, 0 a l'arret -> ECHEC (cible <= 2)
+  Cause : en marche les telemesures portent des valeurs non nulles, taille moyenne ~162 o contre 155,6 +/- 0,8 o a l'arret.
+  n_msg (18-22) et n_sujets (2) inchanges.
+
+Correction : 20 min de trafic moteur en marche ajoutees (11:19 -> 11:39, ~164 o), apprentissage refait.
+  Jeu de controle = 1 bloc de 5 min sur 5 (et non plus les 20 % de la fin, qui auraient contenu toute la marche).
+  598 fenetres de controle : 0 anormale. Fenetre typique des fausses alertes (20 msg, 162 o) : score +0,063 (seuil -0,02).
+
+Essai 2 (11:39 -> 12:10) : START ~11:42, STOP ~11:57 -> 0 alerte -> OK

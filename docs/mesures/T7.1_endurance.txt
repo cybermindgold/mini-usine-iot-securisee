@@ -1,0 +1,12 @@
+T7.1 - Endurance 8 h, moteur arrete (20/12 21:46 -> 21/12 05:56)
+Source : mosquitto_sub sur usine/conv01/# (journal brut D:\IoT\endurance_20261220.txt, 57 642 lignes, hors depot)
+
+Telemesures recues       : 28 813 (et 28 813 messages health)
+uptime_s                 : 1175 -> 30575, continu, 0 redemarrage
+Periode moyenne          : 1,020 s ; ecart max entre deux telemesures : 1,09 s ; 0 trou > 3 s
+heap_int (RAM interne)   : 142 631 au debut, 142 607 a la fin ; min 139 267, max 144 191 (creux passagers, pas de derive)
+  releve horaire         : 142631 142631 142631 142615 142615 142615 142587 142623 142607
+Inference IA (t_inf_ms)  : moyenne 26,95 ; min 26,4 ; max 32,7
+Temperature              : 17,7 a 21,9 degC ; 10 lectures DS18B20 nulles (23:49, 23:51, 03:15...), recuperees seules ; sensor_err = 0
+Evenements               : 22:00 start / 22:02 stop (Node-RED), 22:05 arret d'urgence puis acquittement local (manipulation sur la maquette)
+Verdict                  : OK

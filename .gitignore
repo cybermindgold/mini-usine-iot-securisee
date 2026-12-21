@@ -28,3 +28,14 @@ pc/collect/segments/
 # IDS (lot 6) : modele regenere par train_ids.py, journal des alertes local
 pc/ids/iforest.joblib
 pc/ids/data/alertes.csv
+
+# Rapport : fichiers intermediaires de LaTeX
+docs/rapport/*.aux
+docs/rapport/*.log
+docs/rapport/*.toc
+docs/rapport/*.out
+docs/rapport/rapport_*.tex
+docs/rapport/*.lof
+docs/rapport/*.lot
+docs/rapport/*.lol
+pc/ids/data/*.joblib

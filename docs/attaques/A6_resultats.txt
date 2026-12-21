@@ -1,0 +1,16 @@
+A6 - Telemetrie falsifiee : mesures impossibles avec le certificat de conv01
+Date : 2026-12-20 21:39:10, broker localhost:8883
+
+[A6 a] 250 tr/min, 0 mA, commande nulle
+    attendu : alerte « incoherent » en moins de 30 s
+    obtenu  : 2.0 s : 250 tr/min sans commande ni courant  -> OK
+[A6 b] commande 90 %, ni vitesse ni courant
+    attendu : alerte « incoherent » en moins de 30 s
+    obtenu  : 2.0 s : commande 90 % sans vitesse ni courant  -> OK
+
+Essai | Attaque                              | Attendu                                | Obtenu                                        | Resultat
+----- | ------------------------------------ | -------------------------------------- | --------------------------------------------- | --------
+A6 a  | 250 tr/min, 0 mA, commande nulle     | alerte « incoherent » en moins de 30 s | 2.0 s : 250 tr/min sans commande ni courant   | OK      
+A6 b  | commande 90 %, ni vitesse ni courant | alerte « incoherent » en moins de 30 s | 2.0 s : commande 90 % sans vitesse ni courant | OK      
+
+2/2 attaques bloquees comme prevu

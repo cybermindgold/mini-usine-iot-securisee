@@ -1,11 +1,11 @@
 A2 - Rejeu (et injection) avec un certificat autorise vole (nodered)
-Date : 2026-12-13 19:19:20, broker localhost:8883
+Date : 2026-12-20 21:42:26, broker localhost:8883
 
-Commande legitime capturee : {"cmd":"setpoint","value":100,"ts":1797189565,"nonce":1797189565176,"mac":"66bb38ba67aec96b14401e91f0c88a836fc3a9eb1597ff1ecdcc4ba70c7a8cac"}
+Commande legitime capturee : {"cmd":"setpoint","value":100,"ts":1797802952,"nonce":1797802952075,"mac":"43556779476b300097984fd9736a2c24c61cc0e9b4463247dbf204c5bbb2985f"}
 [A2 0] commande legitime (temoin)
     attendu : acceptee, aucune alarme
     obtenu  : aucune alarme  -> OK
-    envoye : {"cmd":"setpoint","value":100,"ts":1797189565,"nonce":1797189565176,"mac":"66bb38ba67aec96b14401e91f0c88a836fc3a9eb1597ff1ecdcc4ba70c7a8cac"}
+    envoye : {"cmd":"setpoint","value":100,"ts":1797802952,"nonce":1797802952075,"mac":"43556779476b300097984fd9736a2c24c61cc0e9b4463247dbf204c5bbb2985f"}
 [A2 a] rejeu immediat de la commande capturee
     attendu : rejet : rejeu
     obtenu  : commande rejetee : rejeu (nonce deja utilise)  -> OK
@@ -13,7 +13,7 @@ Commande legitime capturee : {"cmd":"setpoint","value":100,"ts":1797189565,"nonc
 [A2 b] commande sans mac
     attendu : rejet : mac absent
     obtenu  : commande rejetee : format invalide ou mac absent  -> OK
-    envoye : {"cmd":"setpoint","value":290,"ts":1797189565,"nonce":1797189565176,"mac":"66bb38ba67aec96b14401e91f0c88a836fc3a9eb1597ff1ecdcc4ba70c7a8cac"}
+    envoye : {"cmd":"setpoint","value":290,"ts":1797802952,"nonce":1797802952075,"mac":"43556779476b300097984fd9736a2c24c61cc0e9b4463247dbf204c5bbb2985f"}
 [A2 c] valeur modifiee apres signature (100 -> 290)
     attendu : rejet : mac invalide
     obtenu  : commande rejetee : mac invalide  -> OK

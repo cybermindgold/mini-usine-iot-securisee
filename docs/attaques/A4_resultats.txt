@@ -1,0 +1,22 @@
+A4 - Inondation : conv02 publie 200 messages/s pendant 300 s
+Date : 2026-12-20 21:33:47, broker localhost:8883
+
+59999 messages envoyes en 300.0 s (200/s)
+
+[T6.3] detection « flood » par l'IDS
+    attendu : alerte en moins de 20 s
+    obtenu  : 4.2 s : 836 messages en 10 s (limite 150)  -> OK
+[T6.7] detection « unknown_client » par l'IDS
+    attendu : alerte en moins de 20 s
+    obtenu  : 0.2 s : certificat CN=conv02 connecte depuis 127.0.0.1  -> OK
+[T6.4] conv01 n'est pas gene pendant l'attaque
+    attendu : une mesure par seconde, aucun trou > 3 s
+    obtenu  : 294 mesures en 300 s, plus grand ecart 1.1 s  -> OK
+
+Essai | Attaque                                 | Attendu                                  | Obtenu                                                 | Resultat
+----- | --------------------------------------- | ---------------------------------------- | ------------------------------------------------------ | --------
+T6.3  | detection « flood » par l'IDS           | alerte en moins de 20 s                  | 4.2 s : 836 messages en 10 s (limite 150)              | OK      
+T6.7  | detection « unknown_client » par l'IDS  | alerte en moins de 20 s                  | 0.2 s : certificat CN=conv02 connecte depuis 127.0.0.1 | OK      
+T6.4  | conv01 n'est pas gene pendant l'attaque | une mesure par seconde, aucun trou > 3 s | 294 mesures en 300 s, plus grand ecart 1.1 s           | OK      
+
+3/3 attaques bloquees comme prevu
