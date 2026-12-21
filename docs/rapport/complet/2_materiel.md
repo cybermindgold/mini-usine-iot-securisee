@@ -42,7 +42,7 @@ if (err == ESP_OK) err = write_reg8(s_mpu, MPU_REG_USER_CTRL, 0x40);    /* activ
 
 Un piège a été rencontré : un compteur de FIFO qui n'est pas un multiple de 6 n'est pas une erreur, mais une lecture tombée pendant l'écriture d'un échantillon. Le traiter comme un débordement produisait cinq fausses alertes par minute ; on ne lit plus que les échantillons complets, et les octets en cours restent pour le cycle suivant.
 
-![Le MPU6050 collé sur le boîtier du moteur](images/photo_mpu_moteur.jpg 55)
+![Le MPU6050 (à droite) fixé sur le bâti du moteur ; à gauche, le codeur HC-020K au-dessus du motoréducteur jaune](images/photo_mpu_moteur.jpg 60)
 
 ### Courant et tension : INA226
 
@@ -82,7 +82,7 @@ Le comparateur du module, sans hystérésis, oscille quand le bord d'une fente s
 | Codeur | clignotements par tour | 20 ✅ (après recentrage du disque) |
 Tableau : Validation des capteurs.
 
-![Moniteur série au démarrage : scan I2C, identités, calibration](images/capture_moniteur_demarrage.png 85)
+![Moniteur série au démarrage (journal réel du 21/12) : tâches lancées, scan I2C et identité des capteurs ; 0x31 est une adresse fantôme due à un faux contact](images/capture_moniteur_demarrage.png 85)
 
 Une adresse fantôme apparaît parfois au scan I2C (environ deux démarrages sur dix) : signe d'un faux contact sur les fils du bus, sans effet sur le fonctionnement mais à surveiller.
 

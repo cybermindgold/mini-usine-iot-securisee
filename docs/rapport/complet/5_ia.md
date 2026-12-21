@@ -19,9 +19,9 @@ Tableau : Les trois classes et leur réalisation.
 
 Une quatrième classe, le **desserrage** du moteur, était prévue ; elle a été abandonnée, le moteur étant collé et la panne non reproductible.
 
-![Le balourd : pièces collées au bord du rouleau, emplacement marqué au feutre](images/photo_balourd.jpg 55)
+![Le balourd : masse fixée au scotch bleu sur le bord du rouleau (en haut, au fond)](images/photo_balourd.jpg 55)
 
-![La surcharge : gomme calée sur le tapis](images/photo_surcharge.jpg 55)
+![La surcharge : freins en carton (scotch bleu) en appui sur les extrémités du rouleau](images/photo_surcharge.jpg 60)
 
 ### Collecte des données
 

@@ -66,7 +66,7 @@ Tableau : Mesures de temps réel.
 
 L'arrêt d'urgence n'a été chronométré que deux fois sur les dix prévues : c'est une limite de ce rapport, mais les deux valeurs sont quatre fois sous l'objectif de la fiche.
 
-![Rapport de la tâche perf : charge des cœurs et régularité des capteurs](images/capture_perf_t712.png 85)
+![Rapport de la tâche perf (journal réel) : charge des deux cœurs et temps d'inférence de l'IA](images/capture_perf_t712.png 85)
 
 ### Un problème résolu : l'inversion de priorité
 

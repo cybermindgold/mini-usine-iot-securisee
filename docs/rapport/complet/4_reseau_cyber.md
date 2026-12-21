@@ -37,7 +37,7 @@ Les mesures et l'état de santé partent en QoS 0 (une mesure perdue est remplac
 
 ![Tableau de bord Grafana en marche normale à 180 tr/min (21 décembre)](images/capture_grafana_normal.png 90)
 
-![Tableau de bord Grafana pendant un balourd : chute de l'indice et passage en DÉGRADÉ](images/capture_grafana_panne.png 90)
+![Tableau de bord Grafana pendant les essais de panne (21 décembre) : chute de l'indice de santé, alarme et passage en DÉGRADÉ](images/capture_grafana_panne.png 90)
 
 ### Mesures de la chaîne de données
 
@@ -202,7 +202,7 @@ Avant la sécurisation (lot 0), une capture Wireshark montrait les mesures et un
 
 ![Avant : une commande forgée acceptée sans authentification](images/lot0_mqtt_commande_forgee.png 85)
 
-![Après : le même trafic, entièrement chiffré](images/capture_wireshark_tls.png 85)
+![Après : le même trafic relu avec tshark, uniquement des enregistrements TLS « Application Data »](images/capture_wireshark_tls.png 85)
 
 #### A2 – Rejeu et commandes falsifiées
 
@@ -216,7 +216,7 @@ Un faux capteur sans certificat est refusé pendant la poignée de main TLS ; un
 
 Un appareil au certificat valide (`conv02`) publie 200 messages par seconde pendant 5 minutes sur son propre sujet. TLS et ACL l'autorisent : seule la détection peut le voir. **Alerte « inondation » en 4,2 s** et alerte « certificat inconnu » en 0,2 s ; pendant l'attaque, la carte continue de publier normalement (294 mesures en 300 s, plus grand écart 1,1 s).
 
-![Attaque A4 : alertes de l'IDS dans la console](images/capture_attaque_a4.png 85)
+![Attaque A4 : résultat du script d'attaque (inondation détectée en 4,2 s, conv01 non perturbé)](images/capture_attaque_a4.png 85)
 
 #### A5 – Faux broker
 
