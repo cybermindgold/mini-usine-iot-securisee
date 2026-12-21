@@ -110,7 +110,30 @@ Le système suit trois couches :
 2. **Réseau et sécurité** : le broker MQTT Mosquitto authentifie chaque client par certificat et applique des droits par appareil ; un IDS Python observe le trafic et le journal du broker.
 3. **Application** : Node-RED traite les messages et signe les commandes, InfluxDB stocke, Grafana affiche, Telegram alerte.
 
-![La maquette : convoyeur, carte ESP32-S3, capteurs, barrière et pupitre](images/photo_maquette.jpg 75)
+![La maquette : convoyeur et barrière (ici levée), tour du ventilateur, carte ESP32-S3 et capteurs, batterie USB du moteur](images/photo_maquette.jpg 85)
+
+### Choix de l'environnement de développement
+
+Trois environnements permettent de programmer un ESP32-S3 : **Arduino**, **MicroPython** et **ESP-IDF**, le cadre officiel d'Espressif. Le choix a été fait d'après les exigences du projet, pas d'après la facilité de prise en main.
+
+| Critère | Arduino | MicroPython | ESP-IDF (retenu) |
+| --- | --- | --- | --- |
+| Langage | C++ simplifié | Python interprété | C (et C++ pour le modèle d'IA) |
+| Temps réel | FreeRTOS présent mais caché derrière `loop()` | ramasse-miettes : pauses imprévisibles | FreeRTOS complet : cœur, priorité, mutex à héritage de priorité |
+| Configuration | réglages figés dans la bibliothèque précompilée | limitée | `menuconfig` : PSRAM, partitions, TLS, chien de garde, cache |
+| Sécurité | bibliothèques tierces | limitée | esp-tls (Mbed TLS), NVS, Secure Boot et flash chiffrée disponibles |
+| Calcul de l'IA | possible | trop lent pour une FFT toutes les 500 ms | esp-dsp et ESP-NN, optimisés pour les instructions vectorielles du S3 |
+| Prise en main | rapide | très rapide | plus longue |
+Tableau : Comparaison des environnements de développement pour l'ESP32-S3.
+
+Quatre exigences ont décidé du choix :
+
+1. **Le temps réel.** L'acquisition à 20 ms et la sécurité à 10 ms doivent tenir pendant que l'IA et le Wi-Fi travaillent. Il faut donc fixer chaque tâche sur un cœur, lui donner une priorité et protéger le bus I2C par un mutex à héritage de priorité. C'est précisément ce qui a résolu l'inversion de priorité décrite au chapitre suivant ; MicroPython, avec son ramasse-miettes, ne pouvait pas offrir cette garantie.
+2. **La sécurité.** Le TLS mutuel, le stockage du compteur anti-rejeu en mémoire non volatile (NVS) et, à terme, le Secure Boot sont fournis et documentés par ESP-IDF.
+3. **Les performances de l'IA.** Les bibliothèques esp-dsp (FFT) et ESP-NN (réseau de neurones) ont fait passer l'inférence de 115 ms à 27 ms. Edge Impulse exporte d'ailleurs directement une bibliothèque compatible avec ESP-IDF.
+4. **La structure du code.** Le système de composants d'ESP-IDF (CMake) permet d'isoler le régulateur PID et le modèle d'IA dans leurs propres dossiers, et le gestionnaire de composants télécharge les bibliothèques officielles (MQTT, cJSON, esp-dsp, sonde DS18B20) avec leur version.
+
+Le prix de ce choix est une prise en main plus longue. Le développement s'est fait dans **VS Code** avec l'extension ESP-IDF, qui compile, flashe et ouvre le moniteur série.
 
 ### Le firmware en tâches
 
@@ -158,3 +181,48 @@ La carte dispose de 16 Mo de flash et 8 Mo de PSRAM. La table des partitions pr�
 | `model` | 1 Mo | réservée au modèle d'IA |
 | `storage` | 2 Mo | stockage de fichiers |
 Tableau : Table des partitions de la flash.
+
+### Organisation du code
+
+Le dépôt sépare le firmware de la carte (`main/`, `components/`), les outils du PC (`pc/`) et la documentation (`docs/`). Dans le firmware, **chaque tâche FreeRTOS vit dans son propre fichier**, et tout ce qui est partagé passe par deux modules (`shared` et `app_state`) : une tâche ne touche jamais directement aux variables d'une autre.
+
+```text Arborescence du dépôt (fichiers principaux)
+Projet/
+|-- main/                  firmware de l'ESP32-S3 (composant principal)
+|   |-- main.c             point d'entrée : lance les tâches
+|   |-- config.h           brochage, périodes, priorités, seuils
+|   |-- shared.c/.h        bus I2C, mutex, boîte aux lettres des mesures
+|   |-- app_state.c/.h     machine à états
+|   |-- safety.c  sensors.c  control.c  ai.c  net.c
+|   |-- secure_cmd.c/.h    commandes signées
+|   |-- display.c  collect.c  perf.c
+|   `-- certs/             certificats intégrés au firmware
+|-- components/
+|   |-- pid/               régulateur PID réutilisable
+|   `-- health_model/      modèle Edge Impulse et pont C
+|-- pc/                    broker, supervision, PKI, IDS, attaques, tests
+`-- docs/                  feuille de route, mesures, preuves, rapport
+```
+
+| Fichier | Tâche (cœur, priorité) | Rôle |
+| --- | --- | --- |
+| `main.c` | – | initialise l'état et les ressources partagées, puis crée les tâches |
+| `config.h` | – | brochage, périodes, priorités et seuils : un seul endroit à modifier |
+| `shared.c` | – | bus I2C et son mutex, boîte aux lettres des mesures, tampon des vibrations |
+| `app_state.c` | – | machine à états et règles de transition (qui peut demander quoi) |
+| `safety.c` | `safety_task` (1, 24) | arrêt d'urgence, défauts, relais, acquittement local |
+| `sensors.c` | `sensor_task` (1, 20), `temp_task` (0, 3) | MPU6050 et sa FIFO, INA226, codeur, DS18B20 |
+| `control.c` | `control_task` (1, 18) | PID, moteur, ventilateur, barrière, application des commandes |
+| `ai.c` | `ai_task` (0, 10) | FFT, appel du modèle, indice de santé, mode dégradé |
+| `net.c` | `net_task` (0, 8) | Wi-Fi, heure SNTP, MQTT sur TLS, publication des mesures |
+| `secure_cmd.c` | appelé par `net_task` | vérification HMAC, horodatage, compteur anti-rejeu en NVS |
+| `display.c` | `display_task` (0, 5) | écran OLED, LED, buzzer |
+| `collect.c` | `collect_task` (0, 4) | envoi des vibrations brutes au PC, commandes de maintenance |
+| `perf.c` | `perf_task` (0, 1) | charge processeur, chien de garde |
+| `components/pid` | – | régulateur PID avec anti-emballement, sans dépendance au matériel |
+| `components/health_model` | – | bibliothèque exportée par Edge Impulse et pont C vers `ai.c` |
+Tableau : Rôle de chaque module du firmware.
+
+Côté PC, chaque dossier de `pc/` correspond à un rôle : `mosquitto/` (configuration du broker et droits), `nodered/` (flux de supervision et de signature des commandes), `grafana/` (tableau de bord), `pki/` (création des certificats), `collect/` (collecte et découpage des données d'entraînement), `ids/` (détection d'intrusion), `attacks/` (scripts des attaques A2 à A6), `tests/` (séances de test et vérifications) et `ml/` (figures du rapport).
+
+Deux règles protègent les secrets : la clé privée de la carte et le fichier `secrets.h` (Wi-Fi, clé de signature) sont exclus de Git ; seul un modèle `secrets.h.example` est versionné. Si un certificat manque, la compilation s'arrête avec un message clair plutôt que de produire un firmware sans chiffrement.

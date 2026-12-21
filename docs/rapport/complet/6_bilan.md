@@ -31,6 +31,8 @@ Tableau : Résultats comparés aux critères de la fiche de projet.
 | Cinq fausses alertes de FIFO par minute | compteur de FIFO lu pendant l'écriture | ne lire que les échantillons complets |
 | Vibrations presque nulles | MPU6050 posé sur la breadboard | collé sur le boîtier du moteur |
 | La carte ne trouvait plus le broker | l'adresse IP du PC changeait (DHCP) | adresse IP fixe et certificat du broker réémis |
+| Fonctionnement sain classé en panne (21/12) : DÉGRADÉ 16 s après chaque START | état mécanique modifié après les essais et les manipulations ; vitesse mesurée 10 % trop basse pour la même commande | remise en état mécanique (codeur, rouleau, tapis) : indice de santé revenu à 86–99 en marche normale |
+| Ventilateur qui ne démarre pas seul | environ 3,5 V au moteur après le pont L9110 : couple de démarrage insuffisant | commande vérifiée (ordre bien donné) ; correction matérielle prévue : alimentation 5 V séparée |
 | IDS : 10 fausses alertes en marche | modèle appris moteur arrêté seulement (messages plus courts) | 20 min de marche ajoutées à l'apprentissage : 0 alerte |
 | Inférence en 115 ms | assembleur ESP-NN vide ; FFT en double précision | option de compilation, FFT d'esp-dsp : 27 ms |
 | Alarme « tension trop basse » au démarrage | batterie USB en veille quand le moteur est arrêté | réveiller la batterie avant START ; départ déclenché par l'acquittement |

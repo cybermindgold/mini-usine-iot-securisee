@@ -19,7 +19,7 @@ Tableau : Affectation des broches de l'ESP32-S3.
 
 Les broches 26 à 37 (flash et PSRAM octale), 0, 3, 45, 46 (configuration au démarrage) et 19, 20 (USB) sont évitées. Le bus I2C est créé une seule fois au démarrage, avant les tâches.
 
-![Câblage de la carte ESP32-S3 et de la breadboard](images/photo_cablage.jpg 75)
+![La carte ESP32-S3-N16R8 sur la breadboard, au centre du câblage des capteurs et des actionneurs](images/photo_cablage.jpg 70)
 
 ### Accéléromètre MPU6050 : les vibrations
 
@@ -52,6 +52,8 @@ Un piège a été rencontré : un compteur de FIFO qui n'est pas un multiple de 
 
 **Intégration.** Le registre de calibration vaut 512, pour un courant à 0,1 mA par unité ; la tension est à 1,25 mV par unité. La lecture de deux registres de 16 bits prend moins d'une milliseconde. Le module est placé après le relais : tension nulle à l'arrêt, ce qui est normal.
 
+![Le module INA226 (WCMCU-226), fixé sur la tour du ventilateur](images/photo_ina226.jpg 45)
+
 ### Vitesse : codeur optique HC-020K
 
 **Principe.** Une fourche optique voit passer les 20 fentes d'un disque monté sur l'axe du rouleau : une impulsion par fente.
@@ -59,6 +61,8 @@ Un piège a été rencontré : un compteur de FIFO qui n'est pas un multiple de 
 **Pourquoi lui, et comment.** Compter les impulsions toutes les 20 ms ne marche pas à cette vitesse (0 ou 1 impulsion par fenêtre). On **chronomètre** donc le temps entre deux fentes, avec une interruption et l'horloge de l'ESP32 précise à la microseconde, et on moyenne sur un tour complet, ce qui gomme les défauts de découpe du disque.
 
 Le comparateur du module, sans hystérésis, oscille quand le bord d'une fente s'arrête dans le faisceau : on lisait 800 à 1500 tr/min avec un rouleau immobile. Deux règles le filtrent : un écart de moins de 5 ms (plus de 600 tr/min) n'est pas une vraie fente, et l'écart est mesuré depuis le dernier front reçu, parasite compris, si bien qu'une oscillation continue ne produit jamais de mesure valide.
+
+![Le codeur optique HC-020K monté à côté du motoréducteur (jaune), face au disque à fentes](images/photo_hc020k.jpg 55)
 
 ### Température : DS18B20
 
@@ -102,6 +106,8 @@ Tableau : Caractéristique du moteur (essai du 11 décembre).
 
 Deux enseignements : le moteur ne démarre qu'entre 70 et 75 % (**zone morte** due au frottement statique), et une fois lancé, son courant baisse.
 
+![Le module DRV8833 (double pont en H) : entrées AIN1/AIN2 vers l'ESP32, sorties AO1/AO2 vers le moteur](images/photo_drv8833.jpg 50)
+
 ### Régulation PID
 
 Le PID calcule un effort `u` entre 0 et 1, converti en rapport cyclique `0,70 + 0,30 × u` pour sauter la zone morte. La dérivée est calculée sur la mesure (pas de pic quand la consigne change) et l'intégrale est bornée (anti-emballement).
@@ -144,6 +150,8 @@ if (isnan(temp_c)) {
 
 Mesuré au sèche-cheveux (T2.4) : marche à **35,3 °C**, arrêt à **32,0 °C**, marche 3 s après le débranchement de la sonde.
 
+**Limite constatée (21 décembre).** La commande est vérifiée : au-dessus de 35 °C, puis lorsque la sonde est débranchée, la carte publie `fan = true` et met la broche 16 à 1 (ordre donné 3 s après la perte de la sonde). Mais le petit moteur du ventilateur ne démarre pas seul : il frémit, puis tourne normalement dès qu'on lance l'hélice à la main. La batterie fournit 4,3 à 4,7 V, dont environ 1 V est perdu dans le pont L9110 : il reste à peine 3,5 V, ce qui ne suffit pas à vaincre le frottement au démarrage. Le logiciel n'y peut rien (commande déjà au maximum) ; la correction est matérielle : une alimentation 5 V séparée pour le module, ou, sur une vraie machine, un ventilateur 12 V commandé par transistor.
+
 ### Barrière d'alimentation (servomoteur)
 
 Un servomoteur SG90 porte un bras au-dessus du tapis. Il est piloté par une impulsion répétée toutes les 20 ms (50 Hz), dont la largeur fixe l'angle : 0,5 ms pour 0°, 1,5 ms pour 90°, 2,5 ms pour 180°. La barrière est **ouverte (0°) en NORMAL** et **fermée (90°) dans tous les autres états** : on ne charge pas une machine malade ou arrêtée.
@@ -177,4 +185,4 @@ Le servo n'est alimenté que 0,6 s par mouvement, puis relâché. Un essai où i
 - **Buzzer** : bips saccadés en ALARME.
 - **Boutons** : arrêt d'urgence et acquittement, lus par la tâche de sécurité.
 
-![Écran OLED en marche normale, indice de santé affiché](images/photo_oled.jpg 50)
+![Écran OLED : état, vitesse, consigne, commande, tension et courant, température, santé et réseau (machine à l'arrêt)](images/photo_oled.jpg 55)

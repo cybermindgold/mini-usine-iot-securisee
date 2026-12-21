@@ -27,7 +27,13 @@ Trois couches :
 2. **Réseau et sécurité** : la carte publie chaque seconde en **MQTT sur TLS mutuel** vers le broker **Mosquitto**, qui authentifie chaque client par certificat.
 3. **Application** : **Node-RED** traite les messages et signe les commandes, **InfluxDB** les stocke, **Grafana** les affiche, **Telegram** prévient l'opérateur.
 
+![La maquette : convoyeur et barrière, tour du ventilateur, carte ESP32-S3 et capteurs, batterie USB du moteur](images/photo_maquette.jpg 62)
+
 La machine a quatre états : **ARRÊT**, **NORMAL**, **DÉGRADÉ** (vitesse limitée, barrière fermée, décidé par l'IA) et **ALARME** (moteur coupé par relais, levée uniquement par un acquittement local).
+
+**Pourquoi ESP-IDF.** Le firmware est écrit en C avec **ESP-IDF**, le cadre officiel d'Espressif, plutôt qu'avec Arduino ou MicroPython. Il donne le contrôle complet de FreeRTOS (chaque tâche fixée sur un cœur avec sa priorité, mutex à héritage de priorité), fournit le TLS mutuel et la mémoire non volatile, et des bibliothèques optimisées pour l'ESP32-S3 (esp-dsp, ESP-NN) qui ont ramené l'IA de 115 à 27 ms. MicroPython, avec son ramasse-miettes, ne garantit pas les délais ; Arduino masque la configuration fine. Le prix est une prise en main plus longue.
+
+**Organisation du code.** Une tâche FreeRTOS par fichier (`safety.c`, `sensors.c`, `control.c`, `ai.c`, `net.c`, `display.c`…), un fichier `config.h` pour tous les réglages, et deux modules partagés (`shared`, `app_state`) par lesquels passent tous les échanges entre tâches. Le régulateur PID et le modèle d'IA sont des composants séparés (`components/`). Côté PC, le dossier `pc/` est rangé par rôle : broker, supervision, PKI, IDS, attaques et tests.
 
 ## Capteurs et actionneurs : lesquels et pourquoi
 

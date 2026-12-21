@@ -35,7 +35,7 @@ Les mesures et l'état de santé partent en QoS 0 (une mesure perdue est remplac
 
 **Grafana** lit InfluxDB en langage Flux et affiche : vitesse et consigne, courant et tension, température et ventilateur, état de la machine, jauge de l'indice de santé, probabilités des trois classes, et un tableau des événements (changements d'état, alarmes, alertes de l'IDS).
 
-![Tableau de bord Grafana en marche normale](images/capture_grafana_normal.png 90)
+![Tableau de bord Grafana en marche normale à 180 tr/min (21 décembre)](images/capture_grafana_normal.png 90)
 
 ![Tableau de bord Grafana pendant un balourd : chute de l'indice et passage en DÉGRADÉ](images/capture_grafana_panne.png 90)
 

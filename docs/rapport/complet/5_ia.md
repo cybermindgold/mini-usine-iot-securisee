@@ -72,11 +72,11 @@ Ce tableau montre pourquoi les vibrations seules ne suffisent pas : une machine 
 | Export | bibliothèque C++, quantifiée en int8, compilateur EON |
 Tableau : Configuration du modèle dans Edge Impulse.
 
-![Edge Impulse : conception de la chaîne (fenêtre, blocs, réseau)](images/capture_ei_impulse.png 85)
+![Edge Impulse : réglages d'entraînement et architecture du réseau (409 → 20 → 10 → 3), précision de validation 99,2 %](images/capture_ei_impulse.png 85)
 
-![Edge Impulse : explorateur de caractéristiques, les trois classes séparées](images/capture_ei_features.png 85)
+![Edge Impulse : bloc d'analyse spectrale (filtre passe-haut, FFT de 256 points) sur un segment normal à 180 tr/min](images/capture_ei_features.png 85)
 
-![Edge Impulse : test du modèle quantifié int8](images/capture_ei_test.png 85)
+![Edge Impulse : test du modèle quantifié int8 (99,41 % sur les données de test)](images/capture_ei_test.png 85)
 
 ### Intégration sur la carte
 
