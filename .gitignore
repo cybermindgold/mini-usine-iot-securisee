@@ -39,3 +39,19 @@ docs/rapport/*.lof
 docs/rapport/*.lot
 docs/rapport/*.lol
 pc/ids/data/*.joblib
+
+# Video : rushes, plans Flow et exports trop lourds pour Git
+docs/video/rushes/
+docs/video/flow/
+docs/video/*.mp4
+docs/video/*.mov
+docs/video/build/
+docs/video/parties/
+docs/video/*.mp4
+docs/video/parties_x2/
+
+# Certificats : a regenerer (README, section 2.2)
+*.crt
+
+# Captures reseau brutes
+*.pcapng

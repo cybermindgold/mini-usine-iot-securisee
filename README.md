@@ -1,8 +1,31 @@
-# Mini-usine connectée
+# Mini-usine IoT sécurisée
 
 Convoyeur miniature piloté par un ESP32-S3 (ESP-IDF + FreeRTOS), supervisé en MQTT sur TLS
 mutuel, avec une IA embarquée qui reconnaît les défauts mécaniques et une détection
 d'intrusion côté PC.
+
+Projet individuel d'Abdoul Djalilou Compaoré, module Technologies IoT, ENSA Tétouan, 2026-2027.
+
+![Maquette du convoyeur](docs/rapport/images/photo_maquette.jpg)
+
+[Rapport de synthèse](docs/rapport/rapport_synthese.pdf) ·
+[Rapport complet](docs/rapport/rapport_complet.pdf) ·
+[Vidéo](docs/mini-usine.mp4)
+
+## Résultats mesurés
+
+| Essai | Résultat |
+|---|---|
+| Arrêt d'urgence jusqu'à la coupure du moteur | 25 ms |
+| Fonctionnement continu | 8 h sans redémarrage |
+| Commandes rejouées ou falsifiées | 4 sur 4 refusées |
+| Faux capteurs | 5 sur 5 bloqués |
+| Inondation de messages | détectée en 4,2 s |
+| Précision de l'IA en conditions réelles | 73 à 80 % (objectif de 90 % non atteint) |
+
+![Tableau de bord pendant une panne](docs/rapport/images/capture_grafana_panne.png)
+
+## Architecture
 
 ```
  capteurs ─┐                         ┌─ Node-RED ── InfluxDB ── Grafana
@@ -34,6 +57,9 @@ ni de l'IA.
 Le projet a été développé sous Windows 11 ; les commandes ci-dessous sont en PowerShell, à
 lancer depuis la racine du dépôt. Matériel et broches : `main/config.h`.
 
+Certains scripts, `mosquitto.conf` et `flows.json` contiennent les chemins du poste d'origine
+(`D:\...`) : les adapter à son installation.
+
 ## 2. Installation
 
 ### 2.1 Environnement Python
@@ -45,19 +71,17 @@ pc\.venv\Scripts\python -m pip install -r pc\requirements.txt
 
 ### 2.2 Certificats
 
-Les clés privées ne sont jamais dans le dépôt. Dans un clone neuf, il faut donc **recréer
-toute la PKI** : les `.crt` versionnés sont ceux de l'installation d'origine et ne servent à
-rien sans leurs clés.
+Ni les clés privées ni les certificats ne sont dans le dépôt. Dans un clone neuf, il faut donc
+**créer toute la PKI** :
 
 ```powershell
-Remove-Item pc\pki\*.crt
 powershell -ExecutionPolicy Bypass -File pc\pki\make-pki.ps1 -BrokerIP <IP_DU_PC> -OpenSSL <chemin\openssl.exe>
 Copy-Item pc\pki\ca.crt     main\certs\ca.crt
 Copy-Item pc\pki\conv01.crt main\certs\device.crt
 Copy-Item pc\pki\conv01.key main\certs\device.key
 ```
 
-Ne pas lancer `Remove-Item` dans l'installation d'origine. Sauvegarder `pc\pki\ca.key` hors du
+Sauvegarder `pc\pki\ca.key` hors du
 PC : sans elle, plus aucun certificat ne peut être ajouté. Si l'IP du PC change, relancer
 `make-pki.ps1` avec la nouvelle IP : seul le certificat du broker est refait.
 
@@ -204,7 +228,7 @@ Résultats et preuves : `docs\attaques`, dont l'analyse `STRIDE.md`. Mesures : `
 | `components\pid`, `components\health_model` | régulateur PID, modèle d'IA et son pont C |
 | `pc\mosquitto`, `nodered`, `grafana`, `pki` | supervision et certificats |
 | `pc\collect`, `ids`, `attacks`, `tests` | données, IDS, attaques, essais |
-| `docs` | feuille de route, preuves, mesures |
+| `docs` | rapports, preuves, mesures, vidéo |
 
 ## 8. Limites connues
 
